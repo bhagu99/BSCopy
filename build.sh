@@ -1,0 +1,217 @@
+#!/usr/bin/env bash
+# BSCopy build script.
+#
+#   ./build.sh               configure (if needed), build, package  (default)
+#   ./build.sh configure     only (re)generate the Buildroot .config
+#   ./build.sh image         build without re-configuring
+#   ./build.sh package       re-create the deploy folder from an existing build
+#   ./build.sh source        only create BSCopy-<version>-Source.zip
+#   ./build.sh menuconfig | linux-menuconfig | busybox-menuconfig
+#   ./build.sh clean         remove output/<board>
+#   ./build.sh docker [cmd]  run any of the above inside the Docker build image
+#   ./build.sh boards        list the supported boards
+#
+# Board: --board <name> before the command, or BOARD=<name> (default rpi3b):
+#   rpi3b          Raspberry Pi 3 Model B (Raspberry Pi kernel 6.18)
+# A board folder whose board.conf sets BASE_BOARD is a variant of that board:
+# its buildroot.fragment is applied after the base board's one.
+# Output: output/<board>/build (Buildroot), output/<board>/deploy (release files)
+#
+# Environment: BOARD, BUILDROOT_VERSION (default below), JOBS, OUTPUT_DIR
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if [ "${1:-}" = "--board" ]; then
+	[ -n "${2:-}" ] || { echo "--board needs a name" >&2; exit 1; }
+	BOARD="$2"
+	shift 2
+fi
+BOARD="${BOARD:-rpi3b}"
+BR_VERSION="${BUILDROOT_VERSION:-2024.02.10}"
+CACHE="$ROOT/.cache"
+BR_DIR="${BUILDROOT_DIR:-$CACHE/buildroot-$BR_VERSION}"
+OUT="${OUTPUT_DIR:-$ROOT/output/$BOARD/build}"
+DEPLOY="$ROOT/output/$BOARD/deploy"
+EXT="$ROOT/br2-external"
+FRAGMENT="$EXT/configs/bscopy.fragment"
+BOARD_DIR="$EXT/board/$BOARD"
+VERSION="$(cat "$ROOT/VERSION" 2>/dev/null || echo dev)"
+
+msg() { printf '\033[1;32m==>\033[0m %s\n' "$*"; }
+die() { printf '\033[1;31mERROR:\033[0m %s\n' "$*" >&2; exit 1; }
+
+list_boards() {
+	local d
+	for d in "$EXT"/board/*/board.conf; do
+		( . "$d"; printf '  %-14s %s\n' "$(basename "$(dirname "$d")")" "$BOARD_NAME" )
+	done
+}
+
+[ -f "$BOARD_DIR/board.conf" ] || { echo "unknown board '$BOARD'; supported:" >&2; list_boards >&2; exit 1; }
+# sets BOARD_NAME IMAGE_SUFFIX BASE_DEFCONFIG KERNEL_CHECK REQUIRED_OPTIONS
+#      OPTIONAL_OPTIONS DEPLOY_EXTRA, and BASE_BOARD for a variant
+BASE_BOARD=""
+. "$BOARD_DIR/board.conf"
+# Buildroot fragments: the base board's (variants only), then this board's
+BOARD_FRAGMENTS="$BOARD_DIR/buildroot.fragment"
+if [ -n "$BASE_BOARD" ]; then
+	[ -f "$EXT/board/$BASE_BOARD/buildroot.fragment" ] || { echo "unknown base board '$BASE_BOARD'" >&2; exit 1; }
+	BOARD_FRAGMENTS="$EXT/board/$BASE_BOARD/buildroot.fragment $BOARD_FRAGMENTS"
+fi
+# release file names carry the version: BSCopy-1.0.0-RPi3B.img.gz
+REL="$VERSION-$IMAGE_SUFFIX"
+NAME="BSCopy-$REL"
+SRCZIP="BSCopy-$VERSION-Source.zip"
+
+fetch_buildroot() {
+	[ -f "$BR_DIR/Makefile" ] && return 0
+	mkdir -p "$CACHE"
+	msg "Downloading Buildroot $BR_VERSION"
+	local tmp="$CACHE/buildroot-$BR_VERSION.tar.xz"
+	if curl -fL --retry 3 -o "$tmp" "https://buildroot.org/downloads/buildroot-$BR_VERSION.tar.xz"; then
+		tar -xJf "$tmp" -C "$CACHE"
+		rm -f "$tmp"
+	else
+		msg "Tarball unavailable, cloning from git"
+		git clone --depth 1 --branch "$BR_VERSION" https://gitlab.com/buildroot.org/buildroot.git "$BR_DIR"
+	fi
+	[ -f "$BR_DIR/Makefile" ] || die "Buildroot download failed"
+}
+
+brmake() { make -C "$BR_DIR" O="$OUT" "$@"; }
+
+configure() {
+	fetch_buildroot
+	mkdir -p "$OUT" "$CACHE/dl" "$CACHE/ccache"
+	if [ -n "$BASE_DEFCONFIG" ]; then
+		msg "Configuring $BOARD_NAME: $BASE_DEFCONFIG + BSCopy fragments"
+		brmake BR2_EXTERNAL="$EXT" "$BASE_DEFCONFIG"
+		cat "$FRAGMENT" $BOARD_FRAGMENTS >> "$OUT/.config"
+		brmake olddefconfig 2>&1 | grep -v 'override: reassigning' || true
+	else
+		msg "Configuring $BOARD_NAME: BSCopy fragments"
+		cat "$FRAGMENT" $BOARD_FRAGMENTS > "$OUT/bscopy_combined_defconfig"
+		brmake BR2_EXTERNAL="$EXT" BR2_DEFCONFIG="$OUT/bscopy_combined_defconfig" defconfig
+	fi
+
+	# Fail loudly if a symbol we rely on was renamed in this Buildroot release.
+	local required="BR2_PACKAGE_BSCOPY BR2_PACKAGE_FREETYPE BR2_PACKAGE_DEJAVU BR2_INIT_BUSYBOX
+		BR2_ROOTFS_DEVICE_CREATION_DYNAMIC_MDEV BR2_TARGET_ROOTFS_SQUASHFS
+		BR2_PACKAGE_HOST_GENIMAGE BR2_PACKAGE_HOST_E2FSPROGS
+		BR2_LINUX_KERNEL BR2_PACKAGE_E2FSPROGS BR2_PACKAGE_UTIL_LINUX $REQUIRED_OPTIONS"
+	local optional="BR2_TOOLCHAIN_BUILDROOT_MUSL BR2_TARGET_ROOTFS_SQUASHFS4_ZSTD
+		BR2_PACKAGE_UTIL_LINUX_BINARIES $OPTIONAL_OPTIONS"
+	local s missing=0
+	for s in $required; do
+		grep -q "^$s=y" "$OUT/.config" || { echo "  missing required option: $s"; missing=1; }
+	done
+	[ $missing -eq 0 ] || die "configuration incomplete (see above)"
+	for s in $optional; do
+		grep -q "^$s=y" "$OUT/.config" || echo "  warning: optional option not enabled: $s"
+	done
+	brmake savedefconfig BR2_DEFCONFIG="$OUT/bscopy_defconfig" >/dev/null
+	msg "Configuration ready: $OUT/.config"
+}
+
+build_image() {
+	[ -f "$OUT/.config" ] || configure
+	msg "Building (this takes 45-120 minutes the first time)"
+	local start=$SECONDS
+	brmake ${JOBS:+BR2_JLEVEL=$JOBS}
+	msg "Build finished in $(( (SECONDS - start) / 60 )) min"
+	check_kernel
+}
+
+check_kernel() {
+	local kc
+	kc=$(ls -d "$OUT"/build/linux-*/.config 2>/dev/null | grep -v headers | head -n1 || true)
+	[ -n "$kc" ] || return 0
+	local s bad=0
+	for s in $KERNEL_CHECK; do
+		grep -q "^$s=y" "$kc" || { echo "  kernel option not built in: $s"; bad=1; }
+	done
+	grep -q '^CONFIG_SQUASHFS=y' "$kc" || die "kernel lacks built-in squashfs: image would not boot"
+	[ $bad -eq 0 ] && msg "Kernel configuration verified" || echo "  (see above; non-fatal)"
+}
+
+package_source() {
+	mkdir -p "$DEPLOY"
+	local zip="$DEPLOY/$SRCZIP"
+	rm -f "$zip"
+	msg "Creating $zip"
+	if git -C "$ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1 &&
+		[ -n "$(git -C "$ROOT" ls-files | head -n1)" ]; then
+		(cd "$ROOT" && git ls-files -z --cached --others --exclude-standard |
+			xargs -0 zip -q -X "$zip")
+	else
+		(cd "$ROOT" && zip -q -X -r "$zip" . -x 'output/*' -x '.cache/*' -x '.git/*')
+	fi
+}
+
+package() {
+	local img="$OUT/images/sdcard.img"
+	[ -f "$img" ] || die "no image at $img - run ./build.sh first"
+	mkdir -p "$DEPLOY"
+	msg "Packaging release files in $DEPLOY"
+	# files of earlier versions would end up in the release too
+	rm -f "$DEPLOY"/BSCopy-*.img "$DEPLOY"/BSCopy-*.img.gz "$DEPLOY"/BSCopy-*.sha256 "$DEPLOY"/BSCopy-*Source.zip "$DEPLOY"/SHA256SUMS-* "$DEPLOY"/size-report-*
+	cp "$img" "$DEPLOY/$NAME.img"
+	gzip -9 -n -f -k "$DEPLOY/$NAME.img"
+	cp "$OUT/bscopy_defconfig" "$DEPLOY/bscopy_defconfig" 2>/dev/null ||
+		brmake savedefconfig BR2_DEFCONFIG="$DEPLOY/bscopy_defconfig" >/dev/null
+	local kc
+	kc=$(ls -d "$OUT"/build/linux-*/.config 2>/dev/null | grep -v headers | head -n1 || true)
+	[ -n "$kc" ] && cp "$kc" "$DEPLOY/linux.config"
+	local bc
+	bc=$(ls -d "$OUT"/build/busybox-*/.config 2>/dev/null | head -n1 || true)
+	[ -n "$bc" ] && cp "$bc" "$DEPLOY/busybox.config"
+	local f
+	for f in $DEPLOY_EXTRA; do
+		if [ -f "$BOARD_DIR/$f" ]; then cp "$BOARD_DIR/$f" "$DEPLOY/"; else cp "$EXT/board/$BASE_BOARD/$f" "$DEPLOY/"; fi
+	done
+	package_source
+	(cd "$DEPLOY" && sha256sum "$NAME.img" "$NAME.img.gz" "$SRCZIP" > "SHA256SUMS-$REL" &&
+		sha256sum "$NAME.img" > "$NAME.img.sha256" &&
+		sha256sum "$NAME.img.gz" > "$NAME.img.gz.sha256")
+	size_report | tee "$DEPLOY/size-report-$REL.txt"
+}
+
+size_report() {
+	local i="$OUT/images"
+	local mb='{ printf "%.1f MiB", $1 / 1048576 }'
+	echo "BSCopy $VERSION ($BOARD_NAME) - size report"
+	echo "  image (uncompressed) : $(stat -c %s "$DEPLOY/$NAME.img" | awk "$mb")"
+	echo "  image (gzip -9)      : $(stat -c %s "$DEPLOY/$NAME.img.gz" | awk "$mb")"
+	echo "  root filesystem      : $(stat -c %s "$i/rootfs.squashfs" | awk "$mb") (squashfs)"
+	local k
+	for k in zImage Image; do
+		[ -f "$i/$k" ] && printf '  %-21s: %s\n' "kernel $k" "$(stat -c %s "$i/$k" | awk "$mb")"
+	done
+	echo "  boot partition files : $(du -sb "$i/bsc-boot" | awk "$mb")"
+	if [ -d "$OUT/target" ]; then
+		echo "  target dir (unpacked): $(du -sb "$OUT/target" | awk "$mb")"
+		echo "  kernel modules       : $(du -sb "$OUT/target/lib/modules" 2>/dev/null | awk "$mb")"
+		echo "  app binary           : $(stat -c %s "$OUT/target/usr/bin/bscopy" | awk '{ printf "%.0f KiB", $1 / 1024 }')"
+	fi
+}
+
+run_docker() {
+	command -v docker >/dev/null || die "docker not found"
+	docker build -t bscopy-builder "$ROOT"
+	docker run --rm -t -u "$(id -u):$(id -g)" -e HOME=/tmp -e JOBS -e BUILDROOT_VERSION -e BOARD="$BOARD" \
+		-v "$ROOT:/work" -w /work bscopy-builder ./build.sh "$@"
+}
+
+case "${1:-all}" in
+all) configure; build_image; package ;;
+configure) configure ;;
+image) build_image ;;
+package) package ;;
+source) package_source ;;
+menuconfig | linux-menuconfig | busybox-menuconfig | savedefconfig) fetch_buildroot; brmake "$1" ;;
+clean) rm -rf "$ROOT/output/$BOARD" ;;
+boards) list_boards ;;
+docker) shift; run_docker "${@:-all}" ;;
+-h | --help | help) sed -n '2,19p' "$0" ;;
+*) die "unknown command: $1 (try --help)" ;;
+esac

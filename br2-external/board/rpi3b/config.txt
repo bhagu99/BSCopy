@@ -1,0 +1,63 @@
+# BSCopy - Raspberry Pi 3 Model B boot configuration
+# https://www.raspberrypi.com/documentation/computers/config_txt.html
+# This file is on the FAT boot partition: you can edit it from any PC.
+
+# 32-bit kernel built by Buildroot
+arm_64bit=0
+kernel=zImage
+
+# fast, quiet boot
+boot_delay=0
+disable_splash=1
+avoid_warnings=1
+
+# memory: KMS uses CMA on the Linux side; no video decoding, so the firmware
+# needs very little
+gpu_mem=32
+
+# display: full KMS driver (DRM/KMS dumb buffers), up to 1920x1080
+dtoverlay=vc4-kms-v3d,cma-64
+max_framebuffers=2
+disable_overscan=1
+# the official Raspberry Pi 7" DSI touch display is detected automatically
+display_auto_detect=1
+
+# no sound, no radio: BSCopy only copies files
+dtparam=audio=off
+dtoverlay=disable-wifi
+dtoverlay=disable-bt
+# maintenance serial console on GPIO14/15 (PL011, ttyAMA0, 115200 8N1)
+enable_uart=1
+
+# USB: the Pi 3B shares 1.2 A between its four ports. Two bus-powered hard
+# disks need a powered USB hub (and the Pi a 2.5 A supply).
+
+# ---------------------------------------------------------------------------
+# Touch screens: uncomment the line for your screen (remove the leading #)
+# ---------------------------------------------------------------------------
+# HDMI touch monitors and Waveshare 5" / 7" / 10.1" HDMI LCDs:
+#   nothing to set, BUT the touch needs its own USB cable: connect the
+#   screen's "Touch" micro-USB port to one of the Pi's USB ports.
+#   If the picture is wrong, add a mode to cmdline.txt, e.g.
+#   video=HDMI-A-1:800x480@60 (5")  video=HDMI-A-1:1024x600@60 (7")
+#   video=HDMI-A-1:1280x800@60 (10.1")
+#
+# Waveshare DSI LCDs (ribbon cable to the DSI port) - pick YOUR model:
+#   7" DSI LCD (C), 1024x600:
+#dtoverlay=vc4-kms-dsi-waveshare-panel,7_0_inchC
+#   10.1" DSI LCD (C), 1280x800:
+#dtoverlay=vc4-kms-dsi-waveshare-panel,10_1_inch
+#   5" DSI LCD and 7" DSI LCD (800x480, no "(C)"): compatible with the
+#   official display; if not detected automatically, use:
+#dtoverlay=vc4-kms-dsi-7inch
+#   Touch on a DSI panel inverted/swapped? add ,invx / ,invy / ,swapxy
+#   after the size, e.g. dtoverlay=vc4-kms-dsi-waveshare-panel,7_0_inchC,invx
+#
+# 3.5" SPI screens on the GPIO header (ILI9486 + XPT2046/ADS7846 touch,
+# e.g. Waveshare 3.5" (A), PiScreen). Rotate with rotate=0/90/180/270:
+#dtoverlay=piscreen,speed=16000000,rotate=270
+# (Screens from other vendors: copy their .dtbo into the overlays folder and
+#  add their dtoverlay= line here.)
+#
+# If touches land in the wrong place, change "Touch orientation" in the
+# Settings screen of BSCopy.

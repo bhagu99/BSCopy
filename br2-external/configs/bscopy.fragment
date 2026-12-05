@@ -1,0 +1,64 @@
+# BSCopy Buildroot configuration.
+#
+# build.sh combines, in this order (later assignments override earlier ones):
+#   1. Buildroot's raspberrypi3_defconfig (toolchain, firmware, kernel package)
+#   2. this file
+#   3. board/rpi3b/buildroot.fragment (Raspberry Pi 6.18 kernel, overlays, ...)
+# The merged result is exported as bscopy_defconfig in the deploy folder.
+
+# ---------------------------------------------------------------- toolchain
+BR2_TOOLCHAIN_BUILDROOT_MUSL=y
+# BR2_TOOLCHAIN_BUILDROOT_UCLIBC is not set
+# BR2_TOOLCHAIN_BUILDROOT_GLIBC is not set
+# BR2_TOOLCHAIN_BUILDROOT_CXX is not set
+BR2_OPTIMIZE_2=y
+BR2_STRIP_strip=y
+BR2_CCACHE=y
+BR2_CCACHE_DIR="$(BR2_EXTERNAL_BSCOPY_PATH)/../.cache/ccache"
+BR2_DL_DIR="$(BR2_EXTERNAL_BSCOPY_PATH)/../.cache/dl"
+
+# ---------------------------------------------------------------- system
+BR2_TARGET_GENERIC_HOSTNAME="bscopy"
+BR2_TARGET_GENERIC_ISSUE="BSCopy"
+BR2_INIT_BUSYBOX=y
+BR2_ROOTFS_DEVICE_CREATION_DYNAMIC_MDEV=y
+# BR2_TARGET_GENERIC_GETTY is not set
+# BR2_TARGET_GENERIC_REMOUNT_ROOTFS_RW is not set
+BR2_SYSTEM_DHCP=""
+BR2_TARGET_GENERIC_ROOT_PASSWD=""
+BR2_ROOTFS_POST_BUILD_SCRIPT="$(BR2_EXTERNAL_BSCOPY_PATH)/board/common/post-build.sh"
+BR2_PACKAGE_BUSYBOX_CONFIG_FRAGMENT_FILES="$(BR2_EXTERNAL_BSCOPY_PATH)/board/common/busybox.fragment"
+# overlays, post-image script and kernel: board/rpi3b/buildroot.fragment
+
+# ---------------------------------------------------------------- UI stack
+# Text only needs FreeType + DejaVu; drawing goes straight to DRM/KMS.
+BR2_PACKAGE_ZLIB=y
+BR2_PACKAGE_FREETYPE=y
+BR2_PACKAGE_DEJAVU=y
+BR2_PACKAGE_BSCOPY=y
+
+# ---------------------------------------------------------------- storage tools
+# e2fsck/mke2fs for the settings partition; blkid for labels and types
+BR2_PACKAGE_E2FSPROGS=y
+BR2_PACKAGE_E2FSPROGS_E2FSCK=y
+BR2_PACKAGE_UTIL_LINUX=y
+BR2_PACKAGE_UTIL_LINUX_LIBBLKID=y
+BR2_PACKAGE_UTIL_LINUX_BINARIES=y
+
+# ---------------------------------------------------------------- images
+BR2_TARGET_ROOTFS_SQUASHFS=y
+BR2_TARGET_ROOTFS_SQUASHFS4_ZSTD=y
+# BR2_TARGET_ROOTFS_EXT2 is not set
+# BR2_TARGET_ROOTFS_TAR is not set
+BR2_PACKAGE_HOST_GENIMAGE=y
+BR2_PACKAGE_HOST_DOSFSTOOLS=y
+BR2_PACKAGE_HOST_MTOOLS=y
+BR2_PACKAGE_HOST_E2FSPROGS=y
+
+# ---------------------------------------------------------------- not needed
+# No audio, video, Bluetooth, Wi-Fi, network services or scripting language.
+# BR2_PACKAGE_ALSA_LIB is not set
+# BR2_PACKAGE_FFMPEG is not set
+# BR2_PACKAGE_DBUS is not set
+# BR2_PACKAGE_PYTHON3 is not set
+# BR2_PACKAGE_WPA_SUPPLICANT is not set

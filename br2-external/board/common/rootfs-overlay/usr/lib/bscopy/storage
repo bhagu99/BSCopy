@@ -1,0 +1,79 @@
+#!/bin/sh
+# Drive actions for the BSCopy app (it runs this script instead of doing
+# mount calls itself, so the logic stays readable and testable by hand).
+#
+#   storage rw DIR      make the drive mounted at DIR writable (copy starts)
+#   storage ro DIR      flush it and make it read-only again (copy ended)
+#   storage eject DIR   flush, unmount and power the drive down
+#   storage poweroff | reboot
+#
+# Exit 0 on success. On failure one line for the screen goes to stdout.
+
+PATH=/sbin:/bin:/usr/sbin:/usr/bin
+log() { echo "<5>bscopy: $*" > /dev/kmsg 2>/dev/null; }
+
+DIR=$2
+case "$1" in
+rw | ro | eject)
+	case "$DIR" in /media/?*) ;; *) echo "not a drive: $DIR"; exit 2 ;; esac
+	set -- "$1" $(awk -v m="$DIR" '$2 == m { print $1, $3; exit }' /proc/mounts)
+	DEV=$2 FSTYPE=$3
+	[ -n "$DEV" ] || { echo "The drive is no longer connected."; exit 1; }
+	;;
+esac
+
+case "$1" in
+rw)
+	if mount -o remount,rw "$DIR" 2>/dev/null; then
+		log "$DIR writable"
+		exit 0
+	fi
+	if [ "$FSTYPE" = ntfs3 ] && dmesg | tail -n 8 | grep -qi "dirty\|journal is not replayed"; then
+		echo "This NTFS drive was not safely removed in Windows. Eject it there first (and turn off Fast Startup)."
+	elif [ "$FSTYPE" = hfsplus ]; then
+		echo "Mac (HFS+) drives can only be read. Use it as the source."
+	else
+		echo "The drive cannot be written (write-protected or damaged)."
+	fi
+	log "$DIR: remount rw failed ($FSTYPE)"
+	exit 1
+	;;
+ro)
+	sync
+	i=0
+	until mount -o remount,ro "$DIR" 2>/dev/null; do
+		i=$((i + 1))
+		[ $i -ge 10 ] && { echo "The drive is still busy."; exit 1; }
+		sleep 1
+	done
+	exit 0
+	;;
+eject)
+	sync
+	if ! umount "$DIR" 2>/dev/null; then
+		echo "The drive is busy. Try again in a moment."
+		exit 1
+	fi
+	rmdir "$DIR" 2>/dev/null
+	log "ejected $DEV ($DIR)"
+	# power the whole disk down unless another of its partitions is in use
+	disk=${DEV#/dev/}
+	disk=${disk%%[0-9]*}
+	if ! grep -q "^/dev/$disk" /proc/mounts && [ -w "/sys/block/$disk/device/delete" ]; then
+		echo 1 > "/sys/block/$disk/device/delete" 2>/dev/null
+	fi
+	exit 0
+	;;
+poweroff)
+	sync
+	kill -USR2 1     # BusyBox init: power off (runs rcK first)
+	;;
+reboot)
+	sync
+	kill -TERM 1     # BusyBox init: reboot (runs rcK first)
+	;;
+*)
+	echo "usage: storage rw|ro|eject DIR | poweroff | reboot" >&2
+	exit 2
+	;;
+esac

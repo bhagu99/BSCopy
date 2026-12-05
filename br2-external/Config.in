@@ -1,0 +1,1 @@
+source "$BR2_EXTERNAL_BSCOPY_PATH/package/bscopy/Config.in"

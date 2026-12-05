@@ -1,0 +1,21 @@
+#!/bin/sh
+# BSCopy shutdown: let the app stop a running copy cleanly (it removes the
+# half-written file), then flush and release every drive.
+
+PATH=/sbin:/bin:/usr/sbin:/usr/bin
+
+if pidof bscopy >/dev/null 2>&1; then
+	killall -TERM bscopy 2>/dev/null
+	i=0
+	while pidof bscopy >/dev/null 2>&1 && [ $i -lt 50 ]; do
+		usleep 100000
+		i=$((i + 1))
+	done
+fi
+
+sync
+for m in $(awk '$2 ~ "^/media/" { print $2 }' /proc/mounts); do
+	umount "$m" 2>/dev/null || umount -l "$m" 2>/dev/null
+done
+umount /data 2>/dev/null || mount -o remount,ro /data 2>/dev/null
+sync

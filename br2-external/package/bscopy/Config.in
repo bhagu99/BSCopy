@@ -1,0 +1,8 @@
+config BR2_PACKAGE_BSCOPY
+	bool "bscopy"
+	depends on BR2_TOOLCHAIN_HAS_THREADS
+	select BR2_PACKAGE_FREETYPE
+	help
+	  BSCopy: fullscreen touch app that copies files between two
+	  storage devices, rendered directly through DRM/KMS (fbdev
+	  fallback). Part of the BSCopy OS.

@@ -1,0 +1,31 @@
+/* input.h - evdev keyboards, mice and touch panels with hotplug */
+#ifndef BSC_INPUT_H
+#define BSC_INPUT_H
+
+#include <poll.h>
+#include <stddef.h>
+
+enum { IE_KEY, IE_MOVE, IE_BUTTON, IE_WHEEL, IE_ABS };
+
+typedef struct {
+    int type;
+    int code;   /* IE_KEY/IE_BUTTON: evdev code */
+    int value;  /* IE_KEY: 0 release, 1 press, 2 autorepeat; IE_BUTTON: 0/1; IE_WHEEL: steps */
+    int dx, dy; /* IE_MOVE */
+    int ax, ay; /* IE_ABS: 0..65535 */
+    int touch;  /* event comes from a touch screen (no cursor, tap/drag gestures) */
+} in_event_t;
+
+typedef void (*input_cb)(const in_event_t *ev, void *ud);
+
+/* grab = 1: take exclusive access so key presses never reach the console */
+int input_init(int grab);
+int input_pollfds(struct pollfd *pfd, int max);
+void input_dispatch(const struct pollfd *pfd, int n, input_cb cb, void *ud);
+int input_device_count(void);
+/* call about once a second: picks up devices whose hotplug event was missed */
+void input_tick(void);
+/* describes the detected touch screens (for the Settings screen); returns how many */
+int input_describe(char *buf, size_t n);
+
+#endif

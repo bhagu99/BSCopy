@@ -1,0 +1,4 @@
+/output/
+/.cache/
+src/bscopy/*.o
+src/bscopy/bscopy

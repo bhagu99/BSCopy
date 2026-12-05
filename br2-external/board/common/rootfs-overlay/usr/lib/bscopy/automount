@@ -1,0 +1,91 @@
+#!/bin/sh
+# Mounts/unmounts USB drives. Called by mdev (MDEV=<name> ACTION=add|remove)
+# and by rcS at boot. Everything is mounted READ-ONLY: a drive that is only
+# browsed can be pulled out at any moment without damage. The app makes the
+# destination writable for the duration of a copy (/usr/lib/bscopy/storage).
+
+PATH=/sbin:/bin:/usr/sbin:/usr/bin
+. /usr/lib/bscopy/disk.sh
+DEV=${MDEV:-$1}
+ACTION=${ACTION:-${2:-add}}
+[ -n "$DEV" ] || exit 0
+
+# serialize concurrent hotplug events
+mkdir -p /run/bscopy
+exec 9>/run/bscopy/automount.lock
+flock 9
+
+log() { echo "<5>bscopy: $*" > /dev/kmsg 2>/dev/null; }
+
+mounted_at() {
+	awk -v d="/dev/$DEV" '$1 == d { print $2; exit }' /proc/mounts
+}
+
+tag() { # tag NAME  ->  value of NAME="..." from blkid output
+	echo "$INFO" | sed -n "s/.*[[:space:]]$1=\"\([^\"]*\)\".*/\1/p"
+}
+
+case "$ACTION" in
+add)
+	[ -b "/dev/$DEV" ] || exit 0
+	[ -n "$(mounted_at)" ] && exit 0
+	case "/dev/$DEV" in
+	"$DISK"*) exit 0 ;;                              # the system card itself
+	esac
+	case "$DEV" in
+	sd[a-z])                                         # whole disk: only if unpartitioned
+		ls -d /sys/block/$DEV/$DEV[0-9]* >/dev/null 2>&1 && exit 0 ;;
+	esac
+
+	INFO=$(blkid "/dev/$DEV" 2>/dev/null)
+	TYPE=$(tag TYPE)
+	LABEL=$(tag LABEL)
+	UUID=$(tag UUID)
+	[ -z "$TYPE" ] && exit 0                         # swap, empty or unknown
+
+	NAME=${LABEL:-USB_${UUID:-$DEV}}
+	NAME=$(printf '%s' "$NAME" | tr -c 'A-Za-z0-9._-' '_' | cut -c1-40)
+	DIR=/media/$NAME
+	n=2
+	while grep -q " $DIR " /proc/mounts; do
+		DIR=/media/$NAME-$n
+		n=$((n + 1))
+	done
+	mkdir -p "$DIR"
+
+	case "$TYPE" in
+	vfat|msdos)       TRY="vfat" ;;
+	exfat)            TRY="exfat" ;;
+	ntfs|ntfs3)       TRY="ntfs3" ;;
+	ext2|ext3|ext4)   TRY="ext4" ;;
+	hfsplus|hfs)      modprobe -q hfsplus 2>/dev/null; TRY="hfsplus" ;;
+	*)                TRY="vfat exfat ntfs3 ext4" ;;
+	esac
+
+	for t in $TRY; do
+		case "$t" in
+		# flush: FAT writes data out early, so a pulled drive loses little
+		vfat)  OPTS="ro,noatime,nosuid,nodev,noexec,utf8,shortname=mixed,flush" ;;
+		exfat) OPTS="ro,noatime,nosuid,nodev,noexec,iocharset=utf8" ;;
+		ntfs3) OPTS="ro,noatime,nosuid,nodev,noexec,iocharset=utf8" ;;
+		*)     OPTS="ro,noatime,nosuid,nodev,noexec" ;;
+		esac
+		if mount -t "$t" -o "$OPTS" "/dev/$DEV" "$DIR" 2>/dev/null; then
+			log "mounted /dev/$DEV ($t) at $DIR"
+			exit 0
+		fi
+	done
+	rmdir "$DIR" 2>/dev/null
+	log "could not mount /dev/$DEV (type '${TYPE:-unknown}')"
+	exit 1
+	;;
+remove)
+	M=$(mounted_at)
+	if [ -n "$M" ]; then
+		umount "$M" 2>/dev/null || umount -l "$M"
+		rmdir "$M" 2>/dev/null
+		log "released /dev/$DEV ($M)"
+	fi
+	;;
+esac
+exit 0
