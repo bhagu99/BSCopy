@@ -215,7 +215,7 @@ static void pane_draw(int p, int x, int y, int w, int h)
 {
     pane_t *pn = &A.pane[p];
     const drive_t *d = pane_drive(p);
-    char b[160], sz[32], tot[32];
+    char b[160], sz[32];
     int rowh = SC(48);
 
     /* drive row */
@@ -228,9 +228,8 @@ static void pane_draw(int p, int x, int y, int w, int h)
     text_mid(F(1, 16), cx + SC(12), y + SC(8), dh - SC(16), d ? C_TEXT : C_DIM, b, cw - SC(20));
     hit(cx, y, cw, dh, A_CHIP, p, 0);
     if (d) {
-        fmt_size(sz, sizeof sz, d->total - d->avail);
-        fmt_size(tot, sizeof tot, d->total);
-        snprintf(b, sizeof b, "%s  %s / %s", storage_fs_name(d->fstype), sz, tot);
+        fmt_size(sz, sizeof sz, d->avail);
+        snprintf(b, sizeof b, "%s \xC2\xB7 %s free", storage_fs_name(d->fstype), sz);
         int iw = x + w - (cx + cw) - SC(20);
         int tw = text_w(F(0, 13), b);
         text_mid(F(0, 13), x + w - SC(12) - MIN(tw, iw), y, dh, C_DIM, b, iw);
@@ -344,8 +343,18 @@ static void bottom_bar(int y, int h)
     int same = dd && pane_drive(PANE_SRC) && !strcmp(A.pane[0].drive, A.pane[1].drive) &&
                !strcmp(A.pane[0].rel, A.pane[1].rel);
     if (n) {
+        const pane_t *sp = &A.pane[PANE_SRC];
+        int dirs = 0;
+        for (int i = 0; i < sp->ls.n; i++)
+            dirs += sp->sel[i] && sp->ls.e[i].is_dir;
+        int files = n - dirs;
+        char fpart[64] = "", dpart[48] = "";
         fmt_size(sz, sizeof sz, bytes);
-        snprintf(b, sizeof b, "%d selected \xC2\xB7 %s%s", n, sz, bytes == 0 && n ? "" : "");
+        if (files)
+            snprintf(fpart, sizeof fpart, "%d file%s (%s)", files, files == 1 ? "" : "s", sz);
+        if (dirs)
+            snprintf(dpart, sizeof dpart, "%d folder%s", dirs, dirs == 1 ? "" : "s");
+        snprintf(b, sizeof b, "%s%s%s selected", dpart, dirs && files ? ", " : "", fpart);
     } else {
         snprintf(b, sizeof b, "%s", pane_drive(PANE_SRC) ? "Tick files and folders to copy" : "");
     }
@@ -817,8 +826,8 @@ static void view_settings(void)
     text_mid(f, SC(24), y, SC(22), C_FAINT, A.touch_info, S->w - SC(48));
 
     int by = S->h - SC(70), bw = SC(190);
-    button(S->w / 2 - bw - SC(10), by, bw, SC(50), "\xE2\x8F\xBB  Power off", B_DANGER, A_POWEROFF, 0, 0);
-    button(S->w / 2 + SC(10), by, bw, SC(50), "\xE2\x86\xBB  Restart", B_NORMAL, A_REBOOT, 0, 0);
+    button(S->w / 2 - bw - SC(10), by, bw, SC(50), "Power off", B_DANGER, A_POWEROFF, 0, 0);
+    button(S->w / 2 + SC(10), by, bw, SC(50), "Restart", B_NORMAL, A_REBOOT, 0, 0);
 }
 
 /* ------------------------------------------------------------------ entry */

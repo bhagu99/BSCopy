@@ -684,13 +684,16 @@ static int render_test(const char *pfx)
     str_copy(A.touch_info, sizeof A.touch_info, "Touch: (render test, no input devices)");
     if (A.ndrives == 0)
         return save(pfx, "0-no-drive");
-    /* open the first folder on the left, select two entries */
-    for (int i = 0; i < A.pane[0].ls.n; i++)
-        if (A.pane[0].ls.e[i].is_dir) {
-            open_entry(PANE_SRC, i);
-            break;
-        }
-    for (int i = 0; i < A.pane[0].ls.n && i < 3; i += 2)
+    /* open the last folder on each side ("Photos" / "Backups" in the test
+     * data), then select a folder and two files */
+    for (int p = 0; p < 2; p++) {
+        int last = -1;
+        for (int i = 0; i < A.pane[p].ls.n; i++)
+            if (A.pane[p].ls.e[i].is_dir)
+                last = i;
+        open_entry(p, last);
+    }
+    for (int i = 0; i < A.pane[0].ls.n && i < 5; i += 2)
         A.pane[0].sel[i] = 1;
     rc |= save(pfx, "1-home");
 

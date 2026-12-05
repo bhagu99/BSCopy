@@ -270,6 +270,21 @@ second drive, or tap the chip to copy within SANDISK".
 **Power off** first ejects every drive, so it is always safe to unplug
 the Pi afterwards. It is greyed out while a copy runs.
 
+### 5.8 Graphic mockups and real screenshots
+
+An HTML version of these screens, in colour and at real sizes, is kept in
+[`docs/mockup/index.html`](docs/mockup/index.html). The app also draws
+every screen into PNG files on each CI run (`--render-test`, artifact
+`ui-screenshots`); the 800x480 set is kept in
+[`docs/screenshots/`](docs/screenshots/):
+
+| | |
+|---|---|
+| ![Home](docs/screenshots/1-home.png) | ![Choose drive](docs/screenshots/2-pick-drive.png) |
+| ![Confirm](docs/screenshots/3-confirm.png) | ![Copying](docs/screenshots/4-copying.png) |
+| ![Done](docs/screenshots/5-done.png) | ![Settings](docs/screenshots/6-settings.png) |
+| ![No drive](docs/screenshots/0-no-drive.png) | ![Message](docs/screenshots/8-message.png) |
+
 ## 6. Repository layout after the change
 
 ```

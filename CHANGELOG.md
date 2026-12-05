@@ -1,0 +1,18 @@
+# Changelog
+
+## 1.0.0 – first version
+
+- BSCopy OS for the Raspberry Pi 3 Model B with the Raspberry Pi kernel
+  6.18 (32-bit), built with Buildroot 2024.02.
+- Boots straight into the copy app: two panes, FROM and TO, with the
+  contents of both drives; tick files and folders, open the target folder,
+  tap **Copy here**.
+- FAT32, exFAT, NTFS and ext4 drives and USB card readers; drives are
+  mounted read-only and only the destination is writable while copying.
+- Safe copying: temporary file, flush, rename; file times kept; *Keep
+  both*, *Replace* or *Skip* for existing files; optional verification;
+  checks for free space, FAT32's 4 GB limit and copying a folder into
+  itself.
+- Progress with speed and time left, cancel, error list, eject, power off.
+- Touch screens: HDMI touch monitors, the official 7" display, Waveshare
+  DSI/HDMI LCDs, 3.5" SPI LCDs; eight touch orientations.

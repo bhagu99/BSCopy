@@ -84,7 +84,7 @@ static void dev_open(const char *name)
             }
         if (nlogged < MAX_DEV)
             str_copy(logged[nlogged++], sizeof logged[0], name);
-        LOG("input: %s '%s' ignored (abs=%d st=%d mt=%d btn=%d)", path, dname, TEST_BIT(EV_ABS, ev), has_st,
+        LOG("input: %s '%s' ignored (abs=%d st=%d mt=%d btn=%d)", path, dname, (int)TEST_BIT(EV_ABS, ev), has_st,
             has_mt, has_btn);
         close(fd);
         return;

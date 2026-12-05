@@ -13,7 +13,7 @@ LDFLAGS    ?=
 
 PKGS := freetype2
 
-BSC_CFLAGS := -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers \
+BSC_CFLAGS := -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -Wno-format-truncation \
               -D_GNU_SOURCE -D_FILE_OFFSET_BITS=64 -DBSC_VERSION='"$(VERSION)"' \
               $(shell $(PKG_CONFIG) --cflags $(PKGS))
 BSC_LDLIBS := $(shell $(PKG_CONFIG) --libs $(PKGS)) -lpthread -lm
