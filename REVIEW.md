@@ -96,7 +96,181 @@ Raspberry Pi firmware ─► Linux 6.18 (Raspberry Pi kernel, 32-bit, custom fra
 
 The rest of the card stays unused (no first-boot partitioning step).
 
-## 5. Repository layout after the change
+## 5. Screen mockups
+
+Drawn for a 7" 800x480 or 1024x600 touch screen in landscape; the same
+layout scales up to 1920x1080 on HDMI. Touch targets are at least 48 px high
+at 480p. Dark theme: dark background, green accent for actions, red for
+danger and errors, yellow for warnings.
+
+### 5.1 Home: two panes, FROM and TO
+
+The main screen and almost the only one. Left = source, right = destination.
+Tap a device chip to change drives, tap a folder to open it, tap the box at
+the left of a row to select it, drag up/down to scroll, tap **‹** to go up.
+
+```
+┌──────────────────────────────────────────────────────────────────────────────┐
+│ ▣ BSCopy                                              [⇄ Swap]   [⚙]         │
+├───────────────────────────────────────┬──────────────────────────────────────┤
+│ FROM [SANDISK ▾]  exFAT · 35.6 GB free│ TO [BACKUP_HDD ▾]  NTFS · 388 GB free│
+│ ‹  /Photos/2024                       │ ‹  /Backups                          │
+├───────────────────────────────────────┼──────────────────────────────────────┤
+│ [✓] ▸ January            142 items    │  ▸ 2022                              │
+│ [ ] ▸ February            98 items    │  ▸ 2023                              │
+│ [✓] ▸ March              210 items    │  ▸ Phone                             │
+│ [ ]   IMG_0412.jpg          3.2 MB    │    notes.txt                 2 KB    │
+│ [✓]   VID_0413.mp4        812.0 MB    │    (files are shown, not selectable) │
+│ [ ]   IMG_0414.jpg          2.9 MB    │                                      │
+│                              ░ ▐      │                                      │
+├───────────────────────────────────────┴──────────────────────────────────────┤
+│ 2 folders, 1 file (812 MB) selected  [Select all] [Clear] [Copy here ▶]      │
+└──────────────────────────────────────────────────────────────────────────────┘
+```
+
+- Each drive chip shows the file system and the free space.
+- The bottom bar always shows what will happen: what is selected (folder
+  sizes are counted when the copy starts); **Copy here** copies into the
+  folder open on the right.
+- **Copy here** is greyed out when nothing is selected, when both panes show
+  the same folder, or when no destination drive is connected.
+- **⇄ Swap** exchanges the two sides (copy back the other way).
+- The same drive can be on both sides (copy between its folders).
+
+### 5.2 Picking a drive (tap a device chip)
+
+```
+┌───────────────────────────────────────┐
+│ Choose the source drive               │
+├───────────────────────────────────────┤
+│ ● SANDISK        exFAT   28.4 / 64 GB │
+│                  ███████░░░░░░  [⏏]   │
+│ ○ BACKUP_HDD     NTFS   612 GB / 1 TB │
+│                  ████████████░  [⏏]   │
+│ ○ CARD_READER    FAT32   1.1 / 32 GB  │
+│                  █░░░░░░░░░░░░  [⏏]   │
+├───────────────────────────────────────┤
+│                              [Close]  │
+└───────────────────────────────────────┘
+```
+
+Each drive shows label, file system, used / total space, and an **⏏ Eject**
+button. A drive plugged in while this list is open appears at once.
+
+### 5.3 Confirm the copy
+
+```
+┌──────────────────────────────────────────────────────────┐
+│ Copy 3 items (1.46 GB, 353 files)?                       │
+│                                                          │
+│ From  SANDISK:/Photos/2024                               │
+│ To    BACKUP_HDD:/Backups                                │
+│ Free after copying: 386.2 GB                             │
+│                                                          │
+│ If a file already exists:                                │
+│   ( Keep both )  ( Replace )  ( Skip )                   │
+│                                                          │
+│ [ ] Verify copies (read back and compare, slower)        │
+│                                                          │
+│                         [ Cancel ]   [ Start copy ▶ ]    │
+└──────────────────────────────────────────────────────────┘
+```
+
+Warnings appear in red in this dialog and **Start copy** is disabled for
+blocking ones:
+
+```
+│ ✖ Not enough space: needs 1.46 GB, 0.80 GB free.          │   (blocks)
+│ ✖ Cannot copy a folder into itself.                       │   (blocks)
+│ ⚠ 1 file is larger than 4 GB: FAT32 cannot store it.      │   (it is skipped)
+│ ✖ This NTFS drive was not safely removed in Windows.      │   (blocks)
+```
+
+### 5.4 Copying
+
+```
+┌──────────────────────────────────────────────────────────────────────────────┐
+│ ▣ BSCopy                     Copying…                                        │
+├──────────────────────────────────────────────────────────────────────────────┤
+│                                                                              │
+│                                  62 %                                        │
+│      ████████████████████████████████████░░░░░░░░░░░░░░░░░░░░░░░░            │
+│                                                                              │
+│      0.91 GB of 1.46 GB          219 of 353 files                            │
+│      21.4 MB/s                   about 26 s left                             │
+│                                                                              │
+│      Now: March/IMG_2210.jpg                                                 │
+│      SANDISK:/Photos/2024  ──►  BACKUP_HDD:/Backups                          │
+│                                                                              │
+│                                                       [ ✖ Cancel ]           │
+└──────────────────────────────────────────────────────────────────────────────┘
+```
+
+Cancel asks once ("Stop copying? Files copied so far are kept.") and stops
+after the current block; the half-written file is removed. With
+*Verify copies* on, a second phase line shows "Verifying 120 of 353".
+
+### 5.5 Done
+
+```
+┌──────────────────────────────────────────────────────────┐
+│ ✔ Copy finished                                          │
+│                                                          │
+│ 351 files copied (1.46 GB) in 1 min 9 s                  │
+│ 2 skipped (already there)                                │
+│ 0 errors                                                 │
+│                                                          │
+│ [ Show details ]   [ ⏏ Eject BACKUP_HDD ]   [ OK ]       │
+└──────────────────────────────────────────────────────────┘
+```
+
+With errors the title turns red ("✖ Copy stopped" / "Finished with 3
+errors") and **Show details** lists each file with its reason (disk full,
+drive removed, read error, name not allowed on FAT32, file too large).
+
+### 5.6 No drive connected
+
+```
+┌──────────────────────────────────────────────────────────────────────────────┐
+│ ▣ BSCopy                                                          [⚙]        │
+├──────────────────────────────────────────────────────────────────────────────┤
+│                                                                              │
+│                              ┌───────┐                                       │
+│                              │  USB  │                                       │
+│                              └───┬───┘                                       │
+│                                                                              │
+│                    Plug in the drive to copy FROM                            │
+│              and the drive to copy TO (or one drive for both).               │
+│                                                                              │
+│        FAT32, exFAT, NTFS and ext4 drives and card readers work.             │
+└──────────────────────────────────────────────────────────────────────────────┘
+```
+
+With one drive, it opens on the left and the right pane says "Plug in a
+second drive, or tap the chip to copy within SANDISK".
+
+### 5.7 Settings
+
+```
+┌──────────────────────────────────────────────────────────────────────────────┐
+│ ‹ Settings                                                                   │
+├──────────────────────────────────────────────────────────────────────────────┤
+│ If a file already exists      ( Keep both )  ( Replace )  ( Skip )           │
+│ Verify copies                 [ Off ]                                        │
+│ Touch orientation             [ Normal ▾ ]   (tap test: 12 taps seen)        │
+│ Show hidden files             [ Off ]                                        │
+├──────────────────────────────────────────────────────────────────────────────┤
+│ BSCopy 1.0.0 · Raspberry Pi 3 Model B · Linux 6.18.66                        │
+│ Screen 1024x600 (DRM/KMS) · Touch: Goodix capacitive                         │
+├──────────────────────────────────────────────────────────────────────────────┤
+│               [ ⏻ Power off ]              [ ↻ Restart ]                     │
+└──────────────────────────────────────────────────────────────────────────────┘
+```
+
+**Power off** first ejects every drive, so it is always safe to unplug
+the Pi afterwards. It is greyed out while a copy runs.
+
+## 6. Repository layout after the change
 
 ```
 REVIEW.md                 this review
@@ -115,7 +289,7 @@ docs/mockup/              interactive HTML mockup of every screen
 .github/workflows/        CI: host tests on every push, image + release on v* tags
 ```
 
-## 6. Risks and open points
+## 7. Risks and open points
 
 | Risk | Mitigation |
 |---|---|
@@ -128,7 +302,7 @@ docs/mockup/              interactive HTML mockup of every screen
 | exFAT/NTFS/FAT do not keep Unix permissions | Permissions are not copied; only data and times |
 | Pulling the destination during a copy | Temporary file + rename; the error is reported and the copy stops |
 
-## 7. Testing plan
+## 8. Testing plan
 
 1. **Host tests (CI, every push)**: build `bscopy` natively; `--copy-test`
    copies a generated tree (nested folders, empty files, a 50 MB file,
