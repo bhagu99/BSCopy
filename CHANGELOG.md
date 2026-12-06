@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- `build.ps1`: build the image and run the app tests and the QEMU boot
+  test on Windows, through WSL2.
+- Releases are published only after the app tests (Linux and Windows), the
+  image build and the QEMU boot test have all passed.
+
 ## 1.0.1
 
 - Fix the image build: the build and boot scripts are now marked

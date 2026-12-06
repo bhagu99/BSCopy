@@ -93,6 +93,21 @@ Result: `output/rpi3b/deploy/BSCopy-<version>-RPi3B.img(.gz)`, checksums,
 the merged `bscopy_defconfig`, the kernel `linux.config` and a size report.
 Other commands: `./build.sh --help`.
 
+On Windows 10/11, `build.ps1` runs the same build and tests in WSL2
+(Ubuntu 24.04, in its own WSL distro called `BSCopy-Build`):
+
+```
+.\build.ps1 setup     # one time: installs Ubuntu 24.04 in WSL and the build packages
+.\build.ps1 test      # app tests: copy tests and screenshots -> output\host-test
+.\build.ps1 image     # SD card image                         -> output\rpi3b\deploy
+.\build.ps1 qemu      # boots the image in QEMU (emulated Pi)
+.\build.ps1 all       # test + image + qemu, the checks a release must pass
+```
+
+It builds from a copy of the folder on WSL's Linux file system, so
+uncommitted changes are included. If Windows blocks the script, run
+`powershell -ExecutionPolicy Bypass -File .\build.ps1 <command>`.
+
 Developing the app on a Linux PC:
 
 ```
@@ -101,9 +116,10 @@ src/bscopy/bscopy --media ~/stick1 --media ~/stick2       # folders act as drive
 bash tests/host-test.sh                                    # copy tests + screenshots
 ```
 
-CI (GitHub Actions): every push runs the host tests and uploads the
-screenshots; a `v*` tag (equal to `VERSION`) builds the image and publishes
-a release.
+CI (GitHub Actions): every push runs the host tests on Linux and
+`build.ps1` on Windows, and uploads the screenshots. A `v*` tag (equal to
+`VERSION`) also builds the image and boots it in QEMU; the release is
+published only if all of these pass.
 
 ## 6. Project layout
 
