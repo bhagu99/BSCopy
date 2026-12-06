@@ -43,7 +43,9 @@ tag() { # tag NAME  ->  value of NAME="..." from blkid output
 
 spawn() { # start the worker for one device, detached from mdev
 	[ -n "$(mounted_at "$1")" ] && return
-	"$SELF" "$1" worker </dev/null >/dev/null 2>&1 &
+	# clear mdev's MDEV/ACTION: the worker must read its own arguments,
+	# or it would see "add" for the parent device and spawn itself forever
+	MDEV= ACTION= "$SELF" "$1" worker </dev/null >/dev/null 2>&1 &
 }
 
 worker() {

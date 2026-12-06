@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.0.3
+
+- USB drives were not mounted in 1.0.2: the background mount step
+  inherited the hotplug event's settings and restarted itself instead of
+  mounting the drive. Pen drives and every partition of a hard disk are
+  mounted again.
+- `build.cmd`: runs `build.ps1` without changing the PowerShell execution
+  policy.
+- `build.ps1 setup` puts the WSL build system on the project's drive when
+  the system drive is short of space (`-Location` to choose a folder).
+
 ## 1.0.2
 
 - HDMI touch screens that do not report their size (e.g. Waveshare 7"
