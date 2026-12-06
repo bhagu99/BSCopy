@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.1
+
+- Fix the image build: the build and boot scripts are now marked
+  executable (1.0.0 was never released because its build stopped there).
+
 ## 1.0.0 – first version
 
 - BSCopy OS for the Raspberry Pi 3 Model B with the Raspberry Pi kernel
