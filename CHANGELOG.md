@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.0.2
 
 - HDMI touch screens that do not report their size (e.g. Waveshare 7"
   HDMI LCD (C), 1024x600): the picture was 1024x768 and the bottom bar with
