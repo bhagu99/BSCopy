@@ -108,8 +108,10 @@ On Windows 10/11, `build.ps1` runs the same build and tests in WSL2
 ```
 
 It builds from a copy of the folder on WSL's Linux file system, so
-uncommitted changes are included. If Windows blocks the script, run
-`powershell -ExecutionPolicy Bypass -File .\build.ps1 <command>`.
+uncommitted changes are included. If Windows blocks the script ("running
+scripts is disabled on this system"), use `build.cmd` instead: it bypasses
+the execution policy for that run only (`.\build.cmd all`). Or allow local
+scripts once with `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
 
 Developing the app on a Linux PC:
 

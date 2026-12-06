@@ -19,7 +19,7 @@
 # records, and refuses files with Windows (CRLF) line endings in the parts that
 # run on Linux. Results are copied back into output\ here.
 #
-# If Windows blocks the script: powershell -ExecutionPolicy Bypass -File .\build.ps1 <command>
+# If Windows blocks the script, run .\build.cmd <command> (bypasses the policy)
 
 param(
 	[Parameter(Position = 0)]
