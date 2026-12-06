@@ -532,15 +532,14 @@ static void dlg_pick(void)
         if (!cur)
             draw_circle(S, cxr, cyr, (float)SC(6), C_PANEL);
         int tx = x + in + SC(50);
+        char part[24] = "";
         if (d->partno && d->nparts > 1)
-            snprintf(b, sizeof b, "%s  \xC2\xB7  Partition %d", d->label, d->partno);
-        else
-            snprintf(b, sizeof b, "%s", d->label);
-        text_mid(F(1, 17), tx, ry + SC(4), rh / 2, ready ? C_TEXT : C_DIM, b, w / 2 - SC(40) - in);
+            snprintf(part, sizeof part, "Partition %d   ", d->partno);
+        text_mid(F(1, 17), tx, ry + SC(4), rh / 2, ready ? C_TEXT : C_DIM, d->label, w / 2 - SC(40) - in);
         if (ready) {
             fmt_size(u, sizeof u, d->total - d->avail);
             fmt_size(t, sizeof t, d->total);
-            snprintf(b, sizeof b, "%s   %s used of %s%s", storage_fs_name(d->fstype), u, t,
+            snprintf(b, sizeof b, "%s%s   %s used of %s%s", part, storage_fs_name(d->fstype), u, t,
                      d->rw && !d->is_static ? "   (writable)" : "");
             text_mid(F(0, 13), tx, ry + rh / 2 - SC(2), rh / 2, C_DIM, b, w - SC(140) - in);
             progress_bar(x + w / 2 + SC(10), ry + SC(16), w / 2 - SC(100), SC(8),
@@ -552,7 +551,7 @@ static void dlg_pick(void)
             hit(ex - SC(6), ry, SC(64), rh, A_EJECT, A.pick_pane, i);
         } else {
             fmt_size(t, sizeof t, d->total);
-            snprintf(b, sizeof b, "%s   %s", d->note, t);
+            snprintf(b, sizeof b, "%s%s   %s", part, d->note, t);
             text_mid(F(0, 13), tx, ry + rh / 2 - SC(2), rh / 2, d->state == DS_WAIT ? C_ACCENT : C_DANGER, b,
                      w - SC(80) - in);
             hit(x, ry, w, rh, A_BLOCK, A.pick_pane, i);
