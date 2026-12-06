@@ -79,7 +79,7 @@ Other things to know:
 | HDMI touch screen does not react | Connect its "Touch" USB cable to the Pi. |
 | A drive does not appear | It may need more power (powered hub), or have no supported file system. Tap the drive chip: the list shows partitions that are still opening or cannot be used. |
 | A hard disk takes long to appear | It is starting up (up to a minute); the screen says "Starting the drive…". Each partition appears as soon as it is ready. |
-| Bottom bar (Copy here) cut off on an HDMI screen | The screen enlarges the picture (overscan). Turn on "Just scan"/"1:1" in the screen's menu, or add margins to `cmdline.txt`, e.g. `video=HDMI-A-1:1280x720@60,margin_top=24,margin_bottom=24,margin_left=32,margin_right=32`. |
+| Bottom of the screen cut off (no *Copy here* bar, no *Power off*) | The screen did not report its size, so the picture is larger than the panel (e.g. 1024x768 on a 1024x600 panel). Settings → **Screen size** → your panel's size. Or add `bscopy.screen=1024x600` to `cmdline.txt`. The Waveshare 7" HDMI LCD (C) is recognised automatically by its touch controller. On a TV that enlarges the picture, turn on "Just scan"/"1:1" in its menu. |
 | "Cannot write to this drive" | See the message: NTFS not safely removed, write-protect switch, or a damaged drive. |
 | Logs | Serial console (GPIO14/15, 115200 8N1), login `root`: `/tmp/log/bscopy.log`, `dmesg`. |
 

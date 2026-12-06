@@ -788,80 +788,40 @@ static void dlg_details(void)
     }
 }
 
-static void dlg_orient(void)
+/* a list of choices (touch orientation, screen size) */
+static void dlg_list(const char *title, int n, const char *(*name)(int), int cur_i, int action)
 {
     shade();
-    int rh = SC(44), x, y, w = SC(380), h = SC(60) + 8 * rh + SC(10);
+    int rh = SC(44), x, y, w = SC(380), h = SC(60) + n * rh + SC(10);
     dialog_box(w, h, &x, &y);
     w = MIN(w, S->w - SC(16));
-    text_mid(F(1, 18), x + SC(20), y + SC(8), SC(44), C_TEXT, "Touch orientation", w);
+    text_mid(F(1, 18), x + SC(20), y + SC(8), SC(44), C_TEXT, title, w);
     int ry = y + SC(56);
     int fit = MAX(1, (MIN(h, S->h - SC(16)) - SC(60)) / rh);
-    for (int i = 0; i < 8 && i < fit; i++, ry += rh) {
-        int cur = A.set.touch_orient == i;
+    for (int i = 0; i < n && i < fit; i++, ry += rh) {
+        int cur = cur_i == i;
         if (cur)
             draw_rect(S, x, ry, w, rh, C_SEL);
-        text_mid(F(cur, 16), x + SC(24), ry, rh, cur ? C_ACCENT : C_TEXT, orient_name(i), w - SC(48));
-        hit(x, ry, w, rh, A_ORIENT_PICK, 0, i);
+        text_mid(F(cur, 16), x + SC(24), ry, rh, cur ? C_ACCENT : C_TEXT, name(i), w - SC(48));
+        hit(x, ry, w, rh, action, 0, i);
     }
 }
 
-/* ------------------------------------------------------------------ copying */
-
-static void view_copy(void)
+static void dlg_orient(void)
 {
-    top_bar("Copying\xE2\x80\xA6", 0);
-    const copy_status_t *st = &A.st;
-    char b[PATH_MAX + 32], x1[32], x2[32];
-    int W = S->w, cy = SC(48) + (S->h - SC(48)) / 2 - SC(150);
-    double frac = st->bytes_total ? (double)st->bytes_done / (double)st->bytes_total
-                                  : (st->files_total ? (double)st->files_done / st->files_total : 0);
-    snprintf(b, sizeof b, "%d %%", (int)(frac * 100));
-    text_center(F(1, 54), 0, cy, W, SC(80), C_TEXT, b);
-    cy += SC(90);
-    int bx = SC(60), bw = W - SC(120);
-    progress_bar(bx, cy, bw, SC(18), frac, C_ACCENT);
-    cy += SC(36);
-    fmt_size(x1, sizeof x1, st->bytes_done);
-    fmt_size(x2, sizeof x2, st->bytes_total);
-    snprintf(b, sizeof b, "%s of %s", x1, x2);
-    text_mid(F(0, 17), bx, cy, SC(28), C_TEXT, b, bw / 2);
-    snprintf(b, sizeof b, "%d of %d files", st->files_done, st->files_total);
-    text_mid(F(0, 17), bx + bw / 2, cy, SC(28), C_TEXT, b, bw / 2);
-    cy += SC(30);
-    if (st->speed > 1) {
-        fmt_size(x1, sizeof x1, (uint64_t)st->speed);
-        snprintf(b, sizeof b, "%s/s", x1);
-        text_mid(F(0, 16), bx, cy, SC(28), C_DIM, b, bw / 2);
-        double left = (double)(st->bytes_total - MIN(st->bytes_done, st->bytes_total)) / st->speed;
-        fmt_duration(x1, sizeof x1, left);
-        snprintf(b, sizeof b, "about %s left", x1);
-        text_mid(F(0, 16), bx + bw / 2, cy, SC(28), C_DIM, b, bw / 2);
-    }
-    cy += SC(44);
-    snprintf(b, sizeof b, "%s %s", st->verifying ? "Verifying:" : "Now:", st->current);
-    text_mid(F(0, 15), bx, cy, SC(26), C_TEXT, b, bw);
-    cy += SC(28);
-    const drive_t *sd = pane_drive(PANE_SRC), *dd = pane_drive(PANE_DST);
-    snprintf(b, sizeof b, "%s:/%s  \xE2\x86\x92  %s:/%s", sd ? sd->label : "?", A.pane[0].rel, dd ? dd->label : "?",
-             A.pane[1].rel);
-    text_mid(F(0, 14), bx, cy, SC(26), C_DIM, b, bw);
-    if (st->errors) {
-        cy += SC(28);
-        snprintf(b, sizeof b, "%d problem%s so far", st->errors, st->errors == 1 ? "" : "s");
-        text_mid(F(1, 14), bx, cy, SC(26), C_WARN, b, bw);
-    }
-    const char *c = "\xE2\x9C\x96  Cancel";
-    int cw = button_w(c) + SC(10);
-    button(W - SC(24) - cw, S->h - SC(70), cw, SC(50), c, st->state == CS_COPYING ? B_NORMAL : B_DISABLED, A_STOP,
-           0, 0);
+    dlg_list("Touch orientation", 8, orient_name, A.set.touch_orient, A_ORIENT_PICK);
+}
+
+static void dlg_screen(void)
+{
+    dlg_list("Screen size", screen_count(), screen_name, A.set.screen, A_SCREEN_PICK);
 }
 
 /* ------------------------------------------------------------------ settings */
 
 static int setting_row(int y, const char *label)
 {
-    int rh = SC(60);
+    int rh = SC(54);
     draw_rect(S, SC(16), y + rh - 1, S->w - SC(32), 1, C_LINE);
     text_mid(F(0, 16), SC(24), y, rh, C_TEXT, label, S->w / 3);
     return rh;
@@ -903,7 +863,14 @@ static void view_settings(void)
     button(cx, y + SC(10), ow, rh - SC(20), b, B_NORMAL, A_SET_ORIENT, 0, 0);
     snprintf(b, sizeof b, "taps seen: %d", A.taps);
     text_mid(F(0, 13), cx + ow + SC(14), y, rh, C_DIM, b, S->w - cx - ow - SC(30));
-    y += rh + SC(10);
+    y += rh;
+    rh = setting_row(y, "Screen size");
+    snprintf(b, sizeof b, "%s  \xE2\x96\xBE", screen_name(A.set.screen));
+    ow = button_w(b);
+    button(cx, y + SC(10), ow, rh - SC(20), b, B_NORMAL, A_SET_SCREEN, 0, 0);
+    text_mid(F(0, 13), cx + ow + SC(14), y, rh, C_DIM, "if the edges of the picture are cut off",
+             S->w - cx - ow - SC(30));
+    y += rh + SC(8);
 
     font_t *f = F(0, 13);
     text_mid(f, SC(24), y, SC(22), C_DIM, A.screen_info, S->w - SC(48));
@@ -946,6 +913,7 @@ void ui_render(void)
     case O_DETAILS: dlg_details(); break;
     case O_MSG: dlg_simple(A.msg_title, C_TEXT, A.msg_text, "OK", A_MSG_OK, B_ACCENT, NULL, 0, 0); break;
     case O_ORIENT: dlg_orient(); break;
+    case O_SCREEN: dlg_screen(); break;
     case O_POWER_ASK:
         dlg_simple(A.power_reboot ? "Restart BSCopy?" : "Power off?", C_TEXT,
                    A.power_reboot ? "All drives are ejected first."

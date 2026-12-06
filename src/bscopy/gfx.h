@@ -18,6 +18,14 @@ int gfx_init(int mem_w, int mem_h);
 void gfx_shutdown(void);
 int gfx_ready(void);
 const char *gfx_backend(void);
+/* size of the whole picture; guessed = 1 when the screen did not report it
+ * (no EDID / framebuffer fallback), so it may be larger than the panel */
+void gfx_full_size(int *w, int *h, int *guessed);
+/* draw only the top-left w x h of the picture (0 x 0 = all of it); returns 1
+ * when the drawing area changed */
+int gfx_set_area(int w, int h);
+/* seconds since boot */
+double uptime_s(void);
 surface_t *gfx_surface(void);
 
 /* Copies a region of the shadow buffer to the screen. */

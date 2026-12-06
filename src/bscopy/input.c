@@ -164,6 +164,37 @@ void input_tick(void)
     scan_dir();
 }
 
+int input_panel_size(int *w, int *h)
+{
+    /* touch controllers of HDMI touch screens that say which panel they sit
+     * on, for screens that do not report their size over HDMI */
+    static const struct { const char *name; int w, h; } known[] = {
+        { "WS170120", 1024, 600 }, /* Waveshare 7" HDMI LCD (C) */
+    };
+    static const int sizes[][2] = { { 800, 480 }, { 1024, 600 }, { 1280, 800 }, { 1280, 720 }, { 480, 320 } };
+    for (int i = 0; i < ndev; i++) {
+        const dev_t_ *d = &devs[i];
+        if (!d->is_abs)
+            continue;
+        for (size_t k = 0; k < ARRAY_LEN(known); k++)
+            if (strstr(d->label, known[k].name)) {
+                *w = known[k].w;
+                *h = known[k].h;
+                return 1;
+            }
+        /* some report the panel's pixels as their range */
+        int tw = d->ax.maximum - d->ax.minimum + 1, th = d->ay.maximum - d->ay.minimum + 1;
+        for (size_t k = 0; k < ARRAY_LEN(sizes); k++)
+            if ((tw == sizes[k][0] || tw == sizes[k][0] + 1 || tw == sizes[k][0] - 1) &&
+                (th == sizes[k][1] || th == sizes[k][1] + 1 || th == sizes[k][1] - 1)) {
+                *w = sizes[k][0];
+                *h = sizes[k][1];
+                return 1;
+            }
+    }
+    return 0;
+}
+
 int input_device_count(void)
 {
     return ndev;

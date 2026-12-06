@@ -16,7 +16,7 @@
 
 enum { PANE_SRC, PANE_DST };
 enum { V_HOME, V_SETTINGS, V_COPY };
-enum { O_NONE, O_PICK, O_CONFIRM, O_STOP_ASK, O_DONE, O_DETAILS, O_MSG, O_ORIENT, O_POWER_ASK };
+enum { O_NONE, O_PICK, O_CONFIRM, O_STOP_ASK, O_DONE, O_DETAILS, O_MSG, O_ORIENT, O_POWER_ASK, O_SCREEN };
 
 enum {
     A_NONE,
@@ -52,6 +52,8 @@ enum {
     A_REBOOT,
     A_POWER_YES,
     A_MSG_OK,
+    A_SET_SCREEN,   /* open the screen size list */
+    A_SCREEN_PICK,  /* arg */
 };
 
 typedef struct {
@@ -72,6 +74,7 @@ typedef struct {
     int verify;
     int show_hidden;
     int touch_orient;  /* 0..7 */
+    int screen;        /* index into the screen sizes (0 = automatic) */
 } settings_t;
 
 typedef struct {
@@ -103,6 +106,9 @@ const drive_t *pane_drive(int p);
 int drives_ready(void);
 int pane_nsel(uint64_t *bytes);
 const char *orient_name(int i);
+/* screen sizes for Settings: 0 automatic, 1 whole picture, then panels */
+int screen_count(void);
+const char *screen_name(int i);
 extern const char *const conflict_names[CONFLICT_COUNT];
 
 /* ui.c */

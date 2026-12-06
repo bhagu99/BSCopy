@@ -44,6 +44,28 @@ const char *orient_name(int i)
     return orient_names[i & 7];
 }
 
+/* the part of the picture the panel shows: HDMI touch screens that do not
+ * report their size get a 1024x768 picture of which a 1024x600 panel shows
+ * only the top */
+static const struct {
+    const char *id, *name;
+    int w, h;
+} screens[] = {
+    { "auto", "Automatic", 0, 0 },           { "full", "Whole picture", 0, 0 },
+    { "800x480", "800 x 480", 800, 480 },    { "1024x600", "1024 x 600", 1024, 600 },
+    { "1280x720", "1280 x 720", 1280, 720 }, { "1280x800", "1280 x 800", 1280, 800 },
+};
+
+int screen_count(void)
+{
+    return (int)ARRAY_LEN(screens);
+}
+
+const char *screen_name(int i)
+{
+    return screens[i >= 0 && i < screen_count() ? i : 0].name;
+}
+
 static struct {
     char data_dir[PATH_MAX], settings_file[PATH_MAX];
     int running, dirty, tty_fd;
@@ -53,6 +75,8 @@ static struct {
     hit_t start_hit;
     int64_t display_retry_at;
 } M = { .tty_fd = -1, .start_pane = -1 };
+
+static void apply_screen(void);
 
 /* ------------------------------------------------------------------ settings */
 
@@ -80,6 +104,10 @@ static void settings_load(void)
             A.set.show_hidden = atoi(v) != 0;
         } else if (!strcmp(line, "touch_orient")) {
             A.set.touch_orient = atoi(v) & 7;
+        } else if (!strcmp(line, "screen")) {
+            for (int i = 0; i < screen_count(); i++)
+                if (!strcmp(v, screens[i].id))
+                    A.set.screen = i;
         }
     }
     fclose(f);
@@ -88,8 +116,9 @@ static void settings_load(void)
 static void settings_save(void)
 {
     char buf[256];
-    int n = snprintf(buf, sizeof buf, "conflict=%s\nverify=%d\nshow_hidden=%d\ntouch_orient=%d\n",
-                     conflict_ids[A.set.conflict], A.set.verify, A.set.show_hidden, A.set.touch_orient);
+    int n = snprintf(buf, sizeof buf, "conflict=%s\nverify=%d\nshow_hidden=%d\ntouch_orient=%d\nscreen=%s\n",
+                     conflict_ids[A.set.conflict], A.set.verify, A.set.show_hidden, A.set.touch_orient,
+                     screens[A.set.screen].id);
     if (write_file_atomic(M.settings_file, buf, (size_t)n) < 0)
         LOG("settings: cannot write %s", M.settings_file);
 }
@@ -518,6 +547,16 @@ static void do_action(const hit_t *h)
     case A_MSG_OK:
         A.overlay = O_NONE;
         break;
+    case A_SET_SCREEN:
+        A.overlay = O_SCREEN;
+        break;
+    case A_SCREEN_PICK:
+        if (h->arg >= 0 && h->arg < screen_count())
+            A.set.screen = h->arg;
+        A.overlay = O_NONE;
+        settings_save();
+        apply_screen();
+        break;
     }
 }
 
@@ -597,7 +636,7 @@ static void on_key(int code, int value)
     case KEY_ESC:
     case KEY_BACKSPACE:
         if (A.overlay == O_CONFIRM || A.overlay == O_PICK || A.overlay == O_ORIENT || A.overlay == O_MSG ||
-            A.overlay == O_DETAILS) {
+            A.overlay == O_DETAILS || A.overlay == O_SCREEN) {
             hit_t h = { .action = A_CLOSE };
             do_action(&h);
         } else if (A.view == V_SETTINGS) {
@@ -684,8 +723,46 @@ static void system_info(void)
         snprintf(A.kernel, sizeof A.kernel, "%s \xC2\xB7 Linux %s", rel[0] ? rel : APP_NAME " " BSC_VERSION,
                  u.release);
     surface_t *s = gfx_surface();
-    if (s)
-        snprintf(A.screen_info, sizeof A.screen_info, "Screen %dx%d (%s)", s->w, s->h, gfx_backend());
+    int fw = 0, fh = 0, guessed = 0;
+    gfx_full_size(&fw, &fh, &guessed);
+    if (s && (s->w != fw || s->h != fh))
+        snprintf(A.screen_info, sizeof A.screen_info, "Screen %dx%d, using %dx%d (%s)", fw, fh, s->w, s->h,
+                 gfx_backend());
+    else if (s)
+        snprintf(A.screen_info, sizeof A.screen_info, "Screen %dx%d (%s%s)", s->w, s->h, gfx_backend(),
+                 guessed ? ", size not reported by the screen" : "");
+}
+
+/* chooses the drawing area: bscopy.screen=WxH on the kernel command line,
+ * else the Settings choice, else (screen size unknown) what the touch
+ * screen reveals */
+static void apply_screen(void)
+{
+    if (!gfx_ready())
+        return;
+    int fw, fh, guessed, w = 0, h = 0;
+    gfx_full_size(&fw, &fh, &guessed);
+    char cmd[1024] = "";
+    const char *p = NULL;
+    if (A.appliance && read_small_file("/proc/cmdline", cmd, sizeof cmd) > 0)
+        p = strstr(cmd, "bscopy.screen=");
+    if (p && sscanf(p + 14, "%dx%d", &w, &h) == 2) {
+        /* forced on the kernel command line */
+    } else if (A.set.screen >= 2) {
+        w = screens[A.set.screen].w;
+        h = screens[A.set.screen].h;
+    } else if (A.set.screen == 1 || !guessed || !input_panel_size(&w, &h)) {
+        w = h = 0; /* the whole picture */
+    }
+    if (gfx_set_area(w, h)) {
+        system_info();
+        surface_t *s = gfx_surface();
+        M.mouse_x = MIN(M.mouse_x, s->w - 1);
+        M.mouse_y = MIN(M.mouse_y, s->h - 1);
+        for (int i = 0; i < 2; i++)
+            A.pane[i].scroll = 0;
+        M.dirty = 1;
+    }
 }
 
 /* ------------------------------------------------------------------ tests */
@@ -787,6 +864,9 @@ static int render_test(const char *pfx)
 
     A.overlay = O_ORIENT;
     rc |= save(pfx, "7-touch-orientation");
+
+    A.overlay = O_SCREEN;
+    rc |= save(pfx, "7-screen-size");
 
     A.view = V_HOME;
     message("Cannot write to this drive",
@@ -961,6 +1041,7 @@ int main(int argc, char **argv)
     }
     system_info();
     input_init(A.appliance);
+    apply_screen();
     refresh_drives();
     surface_t *s = gfx_surface();
     M.mouse_x = s ? s->w / 2 : 0;
@@ -978,6 +1059,7 @@ int main(int argc, char **argv)
             if (gfx_init(0, 0) == 0) {
                 M.display_retry_at = 0;
                 system_info();
+                apply_screen();
                 M.dirty = 1;
             } else {
                 M.display_retry_at = now + 5000;
@@ -988,6 +1070,7 @@ int main(int argc, char **argv)
         if (A.view != V_COPY && now - last_scan >= (drives_ready() < A.ndrives ? 2000 : 5000)) {
             last_scan = now;
             refresh_drives();
+            apply_screen(); /* a touch screen plugged in later can reveal the panel size */
         }
         if (M.dirty && gfx_ready()) {
             ui_render();

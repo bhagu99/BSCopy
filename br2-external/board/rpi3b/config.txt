@@ -38,6 +38,8 @@ enable_uart=1
 # HDMI touch monitors and Waveshare 5" / 7" / 10.1" HDMI LCDs:
 #   nothing to set, BUT the touch needs its own USB cable: connect the
 #   screen's "Touch" micro-USB port to one of the Pi's USB ports.
+#   If the bottom of BSCopy is cut off, choose the panel size in BSCopy's
+#   Settings -> Screen size (or add bscopy.screen=1024x600 to cmdline.txt).
 #   If the picture is wrong, add a mode to cmdline.txt, e.g.
 #   video=HDMI-A-1:800x480@60 (5")  video=HDMI-A-1:1024x600@60 (7")
 #   video=HDMI-A-1:1280x800@60 (10.1")

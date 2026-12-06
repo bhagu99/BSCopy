@@ -23,6 +23,9 @@ int input_init(int grab);
 int input_pollfds(struct pollfd *pfd, int max);
 void input_dispatch(const struct pollfd *pfd, int n, input_cb cb, void *ud);
 int input_device_count(void);
+/* the panel size a touch screen reveals (known controller, or a touch range
+ * equal to a panel resolution); returns 1 if found */
+int input_panel_size(int *w, int *h);
 /* call about once a second: picks up devices whose hotplug event was missed */
 void input_tick(void);
 /* describes the detected touch screens (for the Settings screen); returns how many */

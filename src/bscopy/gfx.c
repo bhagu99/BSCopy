@@ -35,6 +35,8 @@ static struct {
     uint32_t fb_id, crtc_id, conn_id, handle;
     int crtc_idx;
     int cur_x, cur_y, cur_vis, cur_drawn, cur_dx, cur_dy, cur_scale;
+    int full_w, full_h; /* whole scanout buffer; X.s may be a top-left part */
+    int guessed;        /* the size did not come from the screen itself */
 } X = { .fd = -1 };
 
 static int xioctl(int fd, unsigned long req, void *arg)
@@ -45,6 +47,8 @@ static int xioctl(int fd, unsigned long req, void *arg)
     while (r == -1 && (errno == EINTR || errno == EAGAIN));
     return r;
 }
+
+static void cursor_erase(void);
 
 /* ---------------- DRM ---------------- */
 
@@ -69,7 +73,9 @@ static int pick_mode(const struct drm_mode_modeinfo *m, int n)
     return best >= 0 ? best : 0;
 }
 
-static int drm_try(const char *dev)
+/* unknown_ok = 0: only connectors that report a connected screen; 1: also
+ * "unknown" ones (HDMI screens without hot-plug detection) */
+static int drm_try(const char *dev, int unknown_ok)
 {
     int fd = open(dev, O_RDWR | O_CLOEXEC);
     if (fd < 0)
@@ -106,7 +112,7 @@ static int drm_try(const char *dev)
         gc.connector_id = conns[i];
         if (xioctl(fd, DRM_IOCTL_MODE_GETCONNECTOR, &gc) < 0)
             continue;
-        if (gc.connection != 1 || gc.count_modes == 0)
+        if ((gc.connection != 1 && !(unknown_ok && gc.connection == 3)) || gc.count_modes == 0)
             continue;
         uint32_t nm = gc.count_modes, ne = gc.count_encoders, np = gc.count_props;
         free(modes);
@@ -208,6 +214,7 @@ static int drm_try(const char *dev)
         X.s.w = mode.hdisplay;
         X.s.h = mode.vdisplay;
         X.backend = BK_DRM;
+        X.guessed = gc.connection != 1;
         LOG("gfx: DRM %s connector %u, mode %s (%ux%u@%u)", dev, conns[i], mode.name,
             mode.hdisplay, mode.vdisplay, mode.vrefresh);
         ok = 1;
@@ -266,6 +273,7 @@ static int fb_try(const char *dev)
     X.s.w = (int)v.xres;
     X.s.h = (int)v.yres;
     X.backend = BK_FB;
+    X.guessed = 1; /* firmware or DRM emulation framebuffer: size often a default */
     LOG("gfx: fbdev %s %dx%d %d bpp", dev, X.s.w, X.s.h, X.bpp);
     return 0;
 fail:
@@ -285,9 +293,17 @@ int gfx_init(int mem_w, int mem_h)
         X.s.h = mem_h;
     } else {
         char dev[32];
-        for (int i = 0; i < 4 && X.backend == BK_NONE; i++) {
-            snprintf(dev, sizeof dev, "/dev/dri/card%d", i);
-            drm_try(dev);
+        /* at boot the display driver can still be starting: wait for it a
+         * few seconds before settling for a plain framebuffer */
+        int waits = getenv("BSCOPY_APPLIANCE") && uptime_s() < 30 ? 20 : 0;
+        for (int round = 0; round <= waits && X.backend == BK_NONE; round++) {
+            if (round)
+                usleep(250000);
+            for (int pass = 0; pass < 2 && X.backend == BK_NONE; pass++)
+                for (int i = 0; i < 4 && X.backend == BK_NONE; i++) {
+                    snprintf(dev, sizeof dev, "/dev/dri/card%d", i);
+                    drm_try(dev, pass);
+                }
         }
         if (X.backend == BK_NONE && !getenv("BSCOPY_NO_FBDEV")) {
             /* No connected DRM display: prefer a dedicated panel framebuffer
@@ -314,6 +330,8 @@ int gfx_init(int mem_w, int mem_h)
         if (X.backend == BK_NONE)
             return -1;
     }
+    X.full_w = X.s.w;
+    X.full_h = X.s.h;
     X.s.stride = X.s.w;
     X.s.px = xcalloc((size_t)X.s.w * X.s.h, 4);
     gfx_unclip(&X.s);
@@ -330,6 +348,48 @@ void gfx_shutdown(void)
     free(X.s.px);
     memset(&X, 0, sizeof X);
     X.fd = -1;
+}
+
+double uptime_s(void)
+{
+    char b[64];
+    if (read_small_file("/proc/uptime", b, sizeof b) < 0)
+        return 0;
+    return strtod(b, NULL);
+}
+
+void gfx_full_size(int *w, int *h, int *guessed)
+{
+    *w = X.full_w;
+    *h = X.full_h;
+    if (guessed)
+        *guessed = X.guessed;
+}
+
+int gfx_set_area(int w, int h)
+{
+    if (X.backend == BK_NONE)
+        return 0;
+    if (w <= 0 || h <= 0 || w > X.full_w || h > X.full_h) {
+        w = X.full_w;
+        h = X.full_h;
+    }
+    if (w == X.s.w && h == X.s.h)
+        return 0;
+    LOG("gfx: drawing area %dx%d of %dx%d", w, h, X.full_w, X.full_h);
+    if (X.cur_drawn)
+        cursor_erase();
+    X.cur_drawn = 0;
+    free(X.s.px);
+    X.s.w = w;
+    X.s.h = h;
+    X.s.stride = w;
+    X.s.px = xcalloc((size_t)w * h, 4);
+    gfx_unclip(&X.s);
+    X.cur_scale = h >= 900 ? 2 : 1;
+    if (X.map) /* black outside the area */
+        memset(X.map, 0, X.map_size);
+    return 1;
 }
 
 int gfx_ready(void)

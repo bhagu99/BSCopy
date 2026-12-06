@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- HDMI touch screens that do not report their size (e.g. Waveshare 7"
+  HDMI LCD (C), 1024x600): the picture was 1024x768 and the bottom bar with
+  *Copy here* (and *Power off* in Settings) was below the panel, and touches
+  landed too low. The app now draws only the panel's area: recognised from
+  the touch controller, chosen in Settings → **Screen size**, or set with
+  `bscopy.screen=WxH` in `cmdline.txt`. The display driver is also given a
+  few seconds at boot, and HDMI screens without hot-plug detection are used
+  directly.
 - Hard disks with several partitions: every partition is mounted, side by
   side and in the background. A disk that is still spinning up, or that
   cannot be read for a moment after plugging in, is retried for up to
