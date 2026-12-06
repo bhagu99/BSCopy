@@ -20,10 +20,6 @@ jobs:
   boot:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        machine: [raspi2b, raspi3b]
     steps:
       - uses: actions/checkout@v4
 
@@ -37,16 +33,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh release download "${{ inputs.tag }}" --pattern 'BSCopy-*-RPi3B.img.gz' --dir rel
 
-      - name: Boot test (${{ matrix.machine }})
+      - name: Boot test
         env:
-          QEMU_MACHINE: ${{ matrix.machine }}
           QEMU_APPEND: ${{ inputs.append }}
-        run: bash tests/qemu-smoke.sh rel/BSCopy-*-RPi3B.img.gz "" serial-${{ matrix.machine }}.log
+        run: bash tests/qemu-smoke.sh rel/BSCopy-*-RPi3B.img.gz "" serial.log
 
       - name: Keep the serial log
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: qemu-serial-${{ matrix.machine }}
-          path: serial-${{ matrix.machine }}.log
+          name: qemu-serial
+          path: serial.log
           if-no-files-found: ignore

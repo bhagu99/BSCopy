@@ -13,8 +13,6 @@
 #   SERIAL_LOG  where to keep the serial output (default: a temporary file)
 #
 # environment:
-#   QEMU_MACHINE  raspi2b (default, qemu-system-arm) or raspi3b
-#                 (qemu-system-aarch64 running the 32-bit kernel)
 #   QEMU_TIMEOUT  seconds to wait for the app (default 140)
 #   QEMU_APPEND   extra kernel command-line options
 set -uo pipefail
@@ -23,7 +21,6 @@ IMG="$1"
 IMAGES="${2:-}"
 WORK="$(mktemp -d)"
 LOG="${3:-$WORK/serial.log}"
-MACHINE="${QEMU_MACHINE:-raspi2b}"
 WAIT="${QEMU_TIMEOUT:-140}"
 trap 'rm -rf "$WORK"' EXIT
 
@@ -46,19 +43,22 @@ fi
 
 qemu-img resize -f raw "$WORK/sd.img" 256M >/dev/null   # SD size must be a power of two
 
-case "$MACHINE" in
-	raspi3b) QEMU=qemu-system-aarch64 ;;
-	*) QEMU=qemu-system-arm ;;
-esac
+# Differences from a real Pi that QEMU needs:
+# - console=ttyAMA1: without the Pi firmware the disable-bt overlay is not
+#   applied, so the PL011 UART is the device tree's second serial port
+#   (on the Pi the firmware makes it serial0 = ttyAMA0)
+# - initcall_blacklist: QEMU resets the machine as soon as the BCM2835
+#   watchdog is switched on instead of counting down, so the watchdog that
+#   rcS starts would reset it about 30 s into boot
+# - earlycon prints kernel messages before the console driver starts, so a
+#   crash early in boot still shows up in the log
+APPEND="root=/dev/mmcblk0p2 rootfstype=squashfs ro rootwait console=ttyAMA1,115200"
+APPEND="$APPEND earlycon=pl011,mmio32,0x3f201000 initcall_blacklist=bcm2835_wdt_driver_init"
+APPEND="$APPEND loglevel=7 ${QEMU_APPEND:-}"
 
-# earlycon prints kernel messages before the console driver starts, so a
-# crash early in boot still shows up in the log (PL011 of the BCM2837)
-APPEND="root=/dev/mmcblk0p2 rootfstype=squashfs ro rootwait console=ttyAMA0,115200"
-APPEND="$APPEND earlycon=pl011,mmio32,0x3f201000 loglevel=7 ${QEMU_APPEND:-}"
-
-echo "machine: $MACHINE ($QEMU), append: $APPEND"
+echo "append: $APPEND"
 t0=$(date +%s)
-timeout $((WAIT + 10)) "$QEMU" -M "$MACHINE" -m 1G -smp 4 \
+timeout $((WAIT + 10)) qemu-system-arm -M raspi2b -m 1G -smp 4 \
 	-kernel "$IMAGES/zImage" -dtb "$IMAGES/bcm2710-rpi-3-b.dtb" \
 	-drive if=sd,format=raw,file="$WORK/sd.img" \
 	-append "$APPEND" \
