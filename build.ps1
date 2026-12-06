@@ -66,7 +66,9 @@ function Invoke-Wsl([string]$Script, [string]$As = $User) {
 		$Script
 	$bytes = [Text.Encoding]::UTF8.GetBytes(($full -replace "`r", ''))
 	$b64 = [Convert]::ToBase64String($bytes)
-	& wsl.exe -d $Distro -u $As -- bash -c "f=`$(mktemp); echo $b64 | base64 -d > `$f; bash `$f; rc=`$?; rm -f `$f; exit `$rc"
+	# --exec: start bash directly; without it wsl.exe passes the command
+	# through the login shell, which expands $(...) and $f too early
+	& wsl.exe -d $Distro -u $As --exec bash -c "f=`$(mktemp); echo $b64 | base64 -d > `$f; bash `$f; rc=`$?; rm -f `$f; exit `$rc"
 	if ($LASTEXITCODE -ne 0) { throw "failed in WSL (exit code $LASTEXITCODE)" }
 }
 
