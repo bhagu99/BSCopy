@@ -11,7 +11,10 @@
 #   .\build.ps1 shell    open a Linux shell in the build copy
 #   .\build.ps1 clean    remove the build copy's output (keeps the downloads)
 #
-# Options: -Distro <name> (default BSCopy-Build), -Jobs <n> (parallel jobs)
+# Options: -Distro <name> (default BSCopy-Build), -Jobs <n> (parallel jobs),
+#          -Location <folder> (setup: where the distro's disk goes; default:
+#          WSL's own folder on C:, or <this drive>\WSL\<distro> if C: is short
+#          of space; an image build needs about 25 GB)
 #
 # The build runs on WSL's Linux file system, in ~/BSCopy of the user "bscopy":
 # Buildroot cannot build on a Windows drive. Each command first copies this
@@ -26,7 +29,8 @@ param(
 	[ValidateSet('setup', 'test', 'image', 'qemu', 'all', 'shell', 'clean', 'help')]
 	[string]$Command = 'help',
 	[string]$Distro = 'BSCopy-Build',
-	[int]$Jobs = 0
+	[int]$Jobs = 0,
+	[string]$Location = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -106,8 +110,21 @@ function Invoke-Setup {
 		throw 'WSL is not installed: run "wsl --install" in an administrator PowerShell, restart, then run this again'
 	}
 	if (-not (Test-Distro)) {
+		$sysFree = (Get-PSDrive ($env:SystemDrive.TrimEnd(':'))).Free / 1GB
+		if (-not $Location -and $sysFree -lt 30) {
+			# WSL cannot start (Catastrophic failure) when its disk cannot grow
+			$Location = Join-Path ((Split-Path -Qualifier $Root) + '\') "WSL\$Distro"
+			Write-Step ("{0} has only {1:N1} GB free: putting the distro in {2}" -f $env:SystemDrive, $sysFree, $Location)
+		}
+		$where = @()
+		if ($Location) {
+			New-Item -ItemType Directory -Force $Location | Out-Null
+			$free = (Get-PSDrive ((Split-Path -Qualifier $Location).TrimEnd(':'))).Free / 1GB
+			if ($free -lt 25) { Write-Warning ("{0:N1} GB free in {1}: an image build needs about 25 GB" -f $free, $Location) }
+			$where = @('--location', $Location)
+		}
 		Write-Step "Installing Ubuntu 24.04 in WSL as '$Distro' (one time)"
-		& wsl.exe --install -d Ubuntu-24.04 --name $Distro --no-launch
+		& wsl.exe --install -d Ubuntu-24.04 --name $Distro --no-launch @where
 		if ($LASTEXITCODE -ne 0) { throw 'WSL could not install Ubuntu 24.04' }
 		if (-not (Test-Distro)) { throw "WSL did not register '$Distro'" }
 	}
@@ -188,6 +205,6 @@ switch ($Command) {
 		Invoke-Wsl 'rm -rf "$HOME/BSCopy/output"; echo "removed ~/BSCopy/output (downloads in ~/BSCopy/.cache kept)"'
 	}
 	default {
-		Get-Content -LiteralPath $PSCommandPath -TotalCount 23 | ForEach-Object { $_ -replace '^# ?', '' }
+		Get-Content -LiteralPath $PSCommandPath -TotalCount 26 | ForEach-Object { $_ -replace '^# ?', '' }
 	}
 }

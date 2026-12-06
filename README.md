@@ -113,6 +113,14 @@ scripts is disabled on this system"), use `build.cmd` instead: it bypasses
 the execution policy for that run only (`.\build.cmd all`). Or allow local
 scripts once with `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
 
+WSL needs free space on C: (its disk and swap file live there). If C: has
+less than 30 GB free, `setup` puts the distro on the project's drive
+(`E:\WSL\BSCopy-Build` for a project on E:), or where `-Location <folder>`
+says; an image build needs about 25 GB. "Catastrophic failure"
+(`Wsl/Service/E_UNEXPECTED`) usually means C: is full: free some space, or
+also move the swap file with `swapFile=E:\WSL\swap.vhdx` under `[wsl2]` in
+`%USERPROFILE%\.wslconfig`.
+
 Developing the app on a Linux PC:
 
 ```
