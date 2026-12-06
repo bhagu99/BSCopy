@@ -1,0 +1,52 @@
+name: QEMU boot test of a release
+
+# Boots a published release image in QEMU without rebuilding it (a few
+# minutes instead of a full image build). Emulation only: no display, no USB.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to test, e.g. v1.0.1
+        required: true
+      append:
+        description: Extra kernel command-line options
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  boot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: [raspi2b, raspi3b]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install QEMU and mtools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-system-arm qemu-utils mtools fdisk
+
+      - name: Download the release image
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download "${{ inputs.tag }}" --pattern 'BSCopy-*-RPi3B.img.gz' --dir rel
+
+      - name: Boot test (${{ matrix.machine }})
+        env:
+          QEMU_MACHINE: ${{ matrix.machine }}
+          QEMU_APPEND: ${{ inputs.append }}
+        run: bash tests/qemu-smoke.sh rel/BSCopy-*-RPi3B.img.gz "" serial-${{ matrix.machine }}.log
+
+      - name: Keep the serial log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qemu-serial-${{ matrix.machine }}
+          path: serial-${{ matrix.machine }}.log
+          if-no-files-found: ignore
