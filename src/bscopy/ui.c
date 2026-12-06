@@ -819,6 +819,59 @@ static void dlg_screen(void)
 
 /* ------------------------------------------------------------------ settings */
 
+/* ------------------------------------------------------------------ copying */
+
+static void view_copy(void)
+{
+    top_bar("Copying\xE2\x80\xA6", 0);
+    const copy_status_t *st = &A.st;
+    char b[PATH_MAX + 32], x1[32], x2[32];
+    int W = S->w, cy = SC(48) + (S->h - SC(48)) / 2 - SC(150);
+    double frac = st->bytes_total ? (double)st->bytes_done / (double)st->bytes_total
+                                  : (st->files_total ? (double)st->files_done / st->files_total : 0);
+    snprintf(b, sizeof b, "%d %%", (int)(frac * 100));
+    text_center(F(1, 54), 0, cy, W, SC(80), C_TEXT, b);
+    cy += SC(90);
+    int bx = SC(60), bw = W - SC(120);
+    progress_bar(bx, cy, bw, SC(18), frac, C_ACCENT);
+    cy += SC(36);
+    fmt_size(x1, sizeof x1, st->bytes_done);
+    fmt_size(x2, sizeof x2, st->bytes_total);
+    snprintf(b, sizeof b, "%s of %s", x1, x2);
+    text_mid(F(0, 17), bx, cy, SC(28), C_TEXT, b, bw / 2);
+    snprintf(b, sizeof b, "%d of %d files", st->files_done, st->files_total);
+    text_mid(F(0, 17), bx + bw / 2, cy, SC(28), C_TEXT, b, bw / 2);
+    cy += SC(30);
+    if (st->speed > 1) {
+        fmt_size(x1, sizeof x1, (uint64_t)st->speed);
+        snprintf(b, sizeof b, "%s/s", x1);
+        text_mid(F(0, 16), bx, cy, SC(28), C_DIM, b, bw / 2);
+        double left = (double)(st->bytes_total - MIN(st->bytes_done, st->bytes_total)) / st->speed;
+        fmt_duration(x1, sizeof x1, left);
+        snprintf(b, sizeof b, "about %s left", x1);
+        text_mid(F(0, 16), bx + bw / 2, cy, SC(28), C_DIM, b, bw / 2);
+    }
+    cy += SC(44);
+    snprintf(b, sizeof b, "%s %s", st->verifying ? "Verifying:" : "Now:", st->current);
+    text_mid(F(0, 15), bx, cy, SC(26), C_TEXT, b, bw);
+    cy += SC(28);
+    const drive_t *sd = pane_drive(PANE_SRC), *dd = pane_drive(PANE_DST);
+    snprintf(b, sizeof b, "%s:/%s  \xE2\x86\x92  %s:/%s", sd ? sd->label : "?", A.pane[0].rel, dd ? dd->label : "?",
+             A.pane[1].rel);
+    text_mid(F(0, 14), bx, cy, SC(26), C_DIM, b, bw);
+    if (st->errors) {
+        cy += SC(28);
+        snprintf(b, sizeof b, "%d problem%s so far", st->errors, st->errors == 1 ? "" : "s");
+        text_mid(F(1, 14), bx, cy, SC(26), C_WARN, b, bw);
+    }
+    const char *c = "\xE2\x9C\x96  Cancel";
+    int cw = button_w(c) + SC(10);
+    button(W - SC(24) - cw, S->h - SC(70), cw, SC(50), c, st->state == CS_COPYING ? B_NORMAL : B_DISABLED, A_STOP,
+           0, 0);
+}
+
+/* ------------------------------------------------------------------ settings */
+
 static int setting_row(int y, const char *label)
 {
     int rh = SC(54);
