@@ -99,6 +99,8 @@ extern app_t A;
 
 /* main.c helpers used by ui.c */
 const drive_t *pane_drive(int p);
+/* drives that are mounted (state DS_READY) */
+int drives_ready(void);
 int pane_nsel(uint64_t *bytes);
 const char *orient_name(int i);
 extern const char *const conflict_names[CONFLICT_COUNT];

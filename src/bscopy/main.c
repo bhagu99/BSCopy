@@ -186,9 +186,23 @@ static void pane_set_drive(int p, const char *dir)
     pane_load(p, 0);
 }
 
+int drives_ready(void)
+{
+    int n = 0;
+    for (int i = 0; i < A.ndrives; i++)
+        n += A.drives[i].state == DS_READY;
+    return n;
+}
+
 static void refresh_drives(void)
 {
+    drive_t old[MAX_DRIVES];
+    int nold = A.ndrives;
+    memcpy(old, A.drives, sizeof old);
+    memset(A.drives, 0, sizeof A.drives);
     A.ndrives = storage_scan(A.drives, MAX_DRIVES);
+    if (A.ndrives == nold && !memcmp(old, A.drives, sizeof old))
+        return; /* nothing changed: no redraw */
     for (int p = 0; p < 2; p++)
         if (A.pane[p].drive[0] && !pane_drive(p)) {
             LOG("main: drive %s gone", A.pane[p].drive);
@@ -197,6 +211,8 @@ static void refresh_drives(void)
     /* new drives fill the empty sides: FROM first, then TO (another drive) */
     for (int i = 0; i < A.ndrives; i++) {
         const char *d = A.drives[i].dir;
+        if (A.drives[i].state != DS_READY)
+            continue;
         if (!strcmp(d, A.pane[0].drive) || !strcmp(d, A.pane[1].drive))
             continue;
         if (!A.pane[PANE_SRC].drive[0])
@@ -293,9 +309,19 @@ static int eject(const drive_t *d)
         message("Cannot eject", "%s: %s", label, msg);
         return -1;
     }
+    char disk[16], model[48];
+    str_copy(disk, sizeof disk, d->disk);
+    str_copy(model, sizeof model, d->model);
     refresh_drives();
     if (!A.appliance || d->is_static)
         return 0;
+    /* another partition of the same disk is still open */
+    for (int i = 0; i < A.ndrives; i++)
+        if (disk[0] && !strcmp(A.drives[i].disk, disk) && A.drives[i].state == DS_READY) {
+            message("Partition closed", "%s is closed. %s still has %s open: eject it too before unplugging.",
+                    label, model, A.drives[i].label);
+            return 0;
+        }
     message("Safe to unplug", "%s can be unplugged now.", label);
     return 0;
 }
@@ -304,7 +330,7 @@ static void power(int reboot)
 {
     /* eject every real drive first: unplugging the Pi is then always safe */
     for (int i = A.ndrives - 1; i >= 0; i--)
-        if (!A.drives[i].is_static)
+        if (!A.drives[i].is_static && A.drives[i].state == DS_READY)
             storage_action("eject", &A.drives[i], NULL, 0);
     if (!A.appliance) {
         M.running = 0;
@@ -398,13 +424,13 @@ static void do_action(const hit_t *h)
         start_confirm();
         break;
     case A_PICK:
-        if (h->arg < A.ndrives) {
+        if (h->arg < A.ndrives && A.drives[h->arg].state == DS_READY) {
             pane_set_drive(h->pane, A.drives[h->arg].dir);
             A.overlay = O_NONE;
         }
         break;
     case A_EJECT:
-        if (h->arg < A.ndrives) {
+        if (h->arg < A.ndrives && A.drives[h->arg].state == DS_READY) {
             drive_t d = A.drives[h->arg];
             A.overlay = O_NONE;
             eject(&d);
@@ -697,6 +723,33 @@ static int render_test(const char *pfx)
         A.pane[0].sel[i] = 1;
     rc |= save(pfx, "1-home");
 
+    /* the drive list with disk details: a card reader, and a hard disk
+     * with two partitions of which the second is still being opened */
+    if (A.ndrives == 2) {
+        drive_t *a = &A.drives[0], *b = &A.drives[1], *c = &A.drives[2];
+        str_copy(a->disk, sizeof a->disk, "sda");
+        str_copy(a->model, sizeof a->model, "SanDisk SDDR-B531");
+        a->partno = 1;
+        a->nparts = 1;
+        a->disk_size = 64000000000ull;
+        str_copy(b->disk, sizeof b->disk, "sdb");
+        str_copy(b->model, sizeof b->model, "Seagate Expansion");
+        b->partno = 1;
+        b->nparts = 2;
+        b->disk_size = 2000398934016ull;
+        memset(c, 0, sizeof *c);
+        *c = *b;
+        c->dir[0] = 0;
+        str_copy(c->label, sizeof c->label, "MEDIA");
+        str_copy(c->fstype, sizeof c->fstype, "ntfs");
+        c->partno = 2;
+        c->state = DS_WAIT;
+        c->is_static = 0;
+        c->total = 1000000000000ull;
+        c->avail = 0;
+        str_copy(c->note, sizeof c->note, "Opening NTFS\xE2\x80\xA6");
+        A.ndrives = 3;
+    }
     A.pick_pane = PANE_DST;
     A.overlay = O_PICK;
     rc |= save(pfx, "2-pick-drive");
@@ -740,7 +793,23 @@ static int render_test(const char *pfx)
             "This NTFS drive was not safely removed in Windows. Eject it there first (and turn off Fast Startup).");
     rc |= save(pfx, "8-message");
 
+    /* files ticked, but nothing chosen on the TO side yet */
     A.overlay = O_NONE;
+    pane_t to = A.pane[PANE_DST];
+    A.pane[PANE_DST].drive[0] = 0;
+    A.pane[PANE_DST].ls.n = 0;
+    rc |= save(pfx, "9-no-destination");
+    A.pane[PANE_DST] = to;
+
+    /* only a drive that is still starting */
+    if (A.ndrives == 3) {
+        A.drives[0] = A.drives[2];
+        A.drives[0].state = DS_WAIT;
+        str_copy(A.drives[0].note, sizeof A.drives[0].note, "Starting the drive\xE2\x80\xA6");
+        A.ndrives = 1;
+        A.pane[0].drive[0] = A.pane[1].drive[0] = 0;
+        rc |= save(pfx, "0-drive-starting");
+    }
     A.ndrives = 0;
     rc |= save(pfx, "0-no-drive");
     return rc;
@@ -900,7 +969,7 @@ int main(int argc, char **argv)
     int sfd = signalfd(-1, &mask, SFD_NONBLOCK | SFD_CLOEXEC);
     M.running = 1;
     M.dirty = 1;
-    int64_t last_space = now_ms();
+    int64_t last_scan = now_ms();
     struct pollfd pfd[24];
     while (M.running) {
         int64_t now = now_ms();
@@ -914,11 +983,11 @@ int main(int argc, char **argv)
                 M.display_retry_at = now + 5000;
             }
         }
-        if (A.view == V_HOME && A.overlay == O_NONE && now - last_space >= 5000) {
-            last_space = now;
-            for (int i = 0; i < A.ndrives; i++)
-                storage_space(&A.drives[i]);
-            M.dirty = 1;
+        /* free space, and drives that finish starting: every 5 s, every
+         * 2 s while one is still being mounted (not while copying) */
+        if (A.view != V_COPY && now - last_scan >= (drives_ready() < A.ndrives ? 2000 : 5000)) {
+            last_scan = now;
+            refresh_drives();
         }
         if (M.dirty && gfx_ready()) {
             ui_render();

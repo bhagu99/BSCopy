@@ -3,89 +3,168 @@
 # and by rcS at boot. Everything is mounted READ-ONLY: a drive that is only
 # browsed can be pulled out at any moment without damage. The app makes the
 # destination writable for the duration of a copy (/usr/lib/bscopy/storage).
+#
+# A hard disk can take many seconds to spin up, and a disk with several
+# partitions sends one event per partition. So "add" never waits: it starts
+# one background worker per partition, which retries until the partition is
+# readable and mounted (or found to hold no usable file system). mdev stays
+# free for the next event, and the partitions mount side by side.
+#
+# Each worker leaves one line in /run/bscopy/drives/<dev> for the app:
+#   wait|TYPE|LABEL      the drive is not readable yet (spinning up)
+#   mount|TYPE|LABEL     mounting now
+#   fail|TYPE|LABEL      could not be mounted (damaged or not supported)
+#   nofs||               no file system (e.g. a Windows reserved partition)
+# The line is removed once the partition is mounted.
 
 PATH=/sbin:/bin:/usr/sbin:/usr/bin
 . /usr/lib/bscopy/disk.sh
+SELF=/usr/lib/bscopy/automount
+ST=/run/bscopy/drives
 DEV=${MDEV:-$1}
 ACTION=${ACTION:-${2:-add}}
 [ -n "$DEV" ] || exit 0
-
-# serialize concurrent hotplug events
-mkdir -p /run/bscopy
-exec 9>/run/bscopy/automount.lock
-flock 9
+case "$DEV" in */*) exit 0 ;; esac
+mkdir -p "$ST"
 
 log() { echo "<5>bscopy: $*" > /dev/kmsg 2>/dev/null; }
 
-mounted_at() {
-	awk -v d="/dev/$DEV" '$1 == d { print $2; exit }' /proc/mounts
+mounted_at() { # mounted_at DEV  ->  its mount point, if mounted
+	awk -v d="/dev/$1" '$1 == d { print $2; exit }' /proc/mounts
+}
+
+status() { # status STATE TYPE LABEL
+	printf '%s|%s|%s\n' "$1" "$2" "$3" > "$ST/$DEV.tmp" && mv -f "$ST/$DEV.tmp" "$ST/$DEV"
 }
 
 tag() { # tag NAME  ->  value of NAME="..." from blkid output
 	echo "$INFO" | sed -n "s/.*[[:space:]]$1=\"\([^\"]*\)\".*/\1/p"
 }
 
+spawn() { # start the worker for one device, detached from mdev
+	[ -n "$(mounted_at "$1")" ] && return
+	"$SELF" "$1" worker </dev/null >/dev/null 2>&1 &
+}
+
+worker() {
+	# one worker per device
+	mkdir "$ST/$DEV.lock" 2>/dev/null || exit 0
+	trap 'rmdir "$ST/$DEV.lock" 2>/dev/null' EXIT
+	trap 'exit 1' INT TERM HUP
+
+	TYPE= LABEL= tries=0 fails=0
+	status wait "" ""
+	while [ $tries -lt 90 ]; do        # about 3 minutes in all
+		tries=$((tries + 1))
+		[ -b "/dev/$DEV" ] || { rm -f "$ST/$DEV"; exit 0; }       # unplugged
+		[ -n "$(mounted_at "$DEV")" ] && { rm -f "$ST/$DEV"; exit 0; }
+
+		# -c /dev/null: read the disk itself, never a cached answer
+		INFO=$(blkid -c /dev/null "/dev/$DEV" 2>/dev/null || blkid "/dev/$DEV" 2>/dev/null)
+		TYPE=$(tag TYPE)
+		LABEL=$(tag LABEL)
+		UUID=$(tag UUID)
+		if [ -z "$TYPE" ]; then
+			# nothing found: a disk still spinning up cannot be read at all;
+			# a partition that reads fine simply has no file system
+			if dd if="/dev/$DEV" of=/dev/null bs=4096 count=1 2>/dev/null && [ $tries -ge 3 ]; then
+				status nofs "" ""
+				log "/dev/$DEV: no file system"
+				exit 0
+			fi
+			sleep 2
+			continue
+		fi
+
+		case "$TYPE" in
+		vfat|msdos)       TRY="vfat" ;;
+		exfat)            TRY="exfat" ;;
+		ntfs|ntfs3)       TRY="ntfs3" ;;
+		ext2|ext3|ext4)   TRY="ext4" ;;
+		hfsplus|hfs)      modprobe -q hfsplus 2>/dev/null; TRY="hfsplus" ;;
+		swap|LVM2_member|crypto_LUKS|linux_raid_member|BitLocker|apfs|zfs_member)
+			status fail "$TYPE" "$LABEL"
+			log "/dev/$DEV: $TYPE is not supported"
+			exit 0 ;;
+		*)                TRY="vfat exfat ntfs3 ext4" ;;
+		esac
+		status mount "$TYPE" "$LABEL"
+
+		# the mount point: /media/<LABEL>, reserved with mkdir (atomic, so
+		# two partitions with the same label get NAME and NAME-2)
+		NAME=${LABEL:-USB_${UUID:-$DEV}}
+		NAME=$(printf '%s' "$NAME" | tr -c 'A-Za-z0-9._-' '_' | cut -c1-40)
+		DIR=/media/$NAME
+		n=2
+		until mkdir "$DIR" 2>/dev/null; do
+			DIR=/media/$NAME-$n
+			n=$((n + 1))
+			[ $n -gt 50 ] && { status fail "$TYPE" "$LABEL"; exit 1; }
+		done
+
+		for t in $TRY; do
+			case "$t" in
+			# flush: FAT writes data out early, so a pulled drive loses little
+			vfat)  OPTS="ro,noatime,nosuid,nodev,noexec,utf8,shortname=mixed,flush" ;;
+			exfat) OPTS="ro,noatime,nosuid,nodev,noexec,iocharset=utf8" ;;
+			ntfs3) OPTS="ro,noatime,nosuid,nodev,noexec,iocharset=utf8" ;;
+			*)     OPTS="ro,noatime,nosuid,nodev,noexec" ;;
+			esac
+			if mount -t "$t" -o "$OPTS" "/dev/$DEV" "$DIR" 2>/dev/null; then
+				rm -f "$ST/$DEV"
+				log "mounted /dev/$DEV ($t) at $DIR"
+				exit 0
+			fi
+		done
+		rmdir "$DIR" 2>/dev/null
+
+		# read errors right after plugging in often go away: try again
+		fails=$((fails + 1))
+		if [ $fails -ge 4 ]; then
+			status fail "$TYPE" "$LABEL"
+			log "could not mount /dev/$DEV (type '$TYPE')"
+			exit 1
+		fi
+		sleep 3
+	done
+	status fail "$TYPE" "$LABEL"
+	log "/dev/$DEV did not become readable"
+	exit 1
+}
+
 case "$ACTION" in
 add)
 	[ -b "/dev/$DEV" ] || exit 0
-	[ -n "$(mounted_at)" ] && exit 0
 	case "/dev/$DEV" in
 	"$DISK"*) exit 0 ;;                              # the system card itself
 	esac
 	case "$DEV" in
-	sd[a-z])                                         # whole disk: only if unpartitioned
-		ls -d /sys/block/$DEV/$DEV[0-9]* >/dev/null 2>&1 && exit 0 ;;
-	esac
-
-	INFO=$(blkid "/dev/$DEV" 2>/dev/null)
-	TYPE=$(tag TYPE)
-	LABEL=$(tag LABEL)
-	UUID=$(tag UUID)
-	[ -z "$TYPE" ] && exit 0                         # swap, empty or unknown
-
-	NAME=${LABEL:-USB_${UUID:-$DEV}}
-	NAME=$(printf '%s' "$NAME" | tr -c 'A-Za-z0-9._-' '_' | cut -c1-40)
-	DIR=/media/$NAME
-	n=2
-	while grep -q " $DIR " /proc/mounts; do
-		DIR=/media/$NAME-$n
-		n=$((n + 1))
-	done
-	mkdir -p "$DIR"
-
-	case "$TYPE" in
-	vfat|msdos)       TRY="vfat" ;;
-	exfat)            TRY="exfat" ;;
-	ntfs|ntfs3)       TRY="ntfs3" ;;
-	ext2|ext3|ext4)   TRY="ext4" ;;
-	hfsplus|hfs)      modprobe -q hfsplus 2>/dev/null; TRY="hfsplus" ;;
-	*)                TRY="vfat exfat ntfs3 ext4" ;;
-	esac
-
-	for t in $TRY; do
-		case "$t" in
-		# flush: FAT writes data out early, so a pulled drive loses little
-		vfat)  OPTS="ro,noatime,nosuid,nodev,noexec,utf8,shortname=mixed,flush" ;;
-		exfat) OPTS="ro,noatime,nosuid,nodev,noexec,iocharset=utf8" ;;
-		ntfs3) OPTS="ro,noatime,nosuid,nodev,noexec,iocharset=utf8" ;;
-		*)     OPTS="ro,noatime,nosuid,nodev,noexec" ;;
-		esac
-		if mount -t "$t" -o "$OPTS" "/dev/$DEV" "$DIR" 2>/dev/null; then
-			log "mounted /dev/$DEV ($t) at $DIR"
-			exit 0
+	sd[a-z] | sd[a-z][a-z])
+		# whole disk: start its partitions too, so a partition whose own
+		# event was missed is still mounted
+		parts=$(ls -d /sys/block/$DEV/$DEV[0-9]* 2>/dev/null)
+		if [ -n "$parts" ]; then
+			for p in $parts; do spawn "${p##*/}"; done
+		else
+			spawn "$DEV"                             # unpartitioned
 		fi
-	done
-	rmdir "$DIR" 2>/dev/null
-	log "could not mount /dev/$DEV (type '${TYPE:-unknown}')"
-	exit 1
+		;;
+	*)
+		spawn "$DEV"
+		;;
+	esac
+	;;
+worker)
+	worker
 	;;
 remove)
-	M=$(mounted_at)
+	M=$(mounted_at "$DEV")
 	if [ -n "$M" ]; then
 		umount "$M" 2>/dev/null || umount -l "$M"
 		rmdir "$M" 2>/dev/null
 		log "released /dev/$DEV ($M)"
 	fi
+	rm -f "$ST/$DEV"
 	;;
 esac
 exit 0

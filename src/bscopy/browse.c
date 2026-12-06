@@ -52,6 +52,9 @@ int browse_list(const char *dir, int show_hidden, listing_t *out)
     if (!d)
         return -errno;
     int dfd = dirfd(d), cap = 0;
+    /* item counts need one more folder read each: on a slow or busy hard
+     * disk stop counting after a moment, the listing itself matters more */
+    int64_t t0 = now_ms();
     struct dirent *de;
     while ((de = readdir(d))) {
         const char *nm = de->d_name;
@@ -74,7 +77,7 @@ int browse_list(const char *dir, int show_hidden, listing_t *out)
         e->name = xstrdup(nm);
         e->is_dir = S_ISDIR(st.st_mode);
         e->size = e->is_dir ? 0 : (uint64_t)st.st_size;
-        e->nitems = e->is_dir ? count_items(dfd, nm) : 0;
+        e->nitems = !e->is_dir ? 0 : now_ms() - t0 < 400 ? count_items(dfd, nm) : -1;
     }
     closedir(d);
     if (out->n)

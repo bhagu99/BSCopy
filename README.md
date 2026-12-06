@@ -41,7 +41,8 @@ Actions → *ui-screenshots*).
 1. Plug in the drive to copy **from**: it opens on the left.
 2. Plug in the drive to copy **to**: it opens on the right. (With one drive,
    tap the chip on the right and choose the same drive to copy between its
-   folders.)
+   folders. A disk with several partitions shows each of them in the list,
+   under the disk's name.)
 3. On the left, open folders and tick files or folders. On the right, open
    the folder to copy into.
 4. Tap **Copy here ▶**. Check the summary (size, free space afterwards),
@@ -76,7 +77,9 @@ Other things to know:
 | Black screen | HDMI: add `video=HDMI-A-1:1024x600@60` (your screen's size) to `cmdline.txt`. DSI/SPI: check the `dtoverlay=` line in `config.txt`. |
 | Touches land in the wrong place | Settings → Touch orientation. |
 | HDMI touch screen does not react | Connect its "Touch" USB cable to the Pi. |
-| A drive does not appear | It may need more power (powered hub), or have no supported file system. |
+| A drive does not appear | It may need more power (powered hub), or have no supported file system. Tap the drive chip: the list shows partitions that are still opening or cannot be used. |
+| A hard disk takes long to appear | It is starting up (up to a minute); the screen says "Starting the drive…". Each partition appears as soon as it is ready. |
+| Bottom bar (Copy here) cut off on an HDMI screen | The screen enlarges the picture (overscan). Turn on "Just scan"/"1:1" in the screen's menu, or add margins to `cmdline.txt`, e.g. `video=HDMI-A-1:1280x720@60,margin_top=24,margin_bottom=24,margin_left=32,margin_right=32`. |
 | "Cannot write to this drive" | See the message: NTFS not safely removed, write-protect switch, or a damaged drive. |
 | Logs | Serial console (GPIO14/15, 115200 8N1), login `root`: `/tmp/log/bscopy.log`, `dmesg`. |
 

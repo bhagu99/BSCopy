@@ -223,13 +223,16 @@ static void pane_draw(int p, int x, int y, int w, int h)
     draw_rect(S, x, y, w, dh, C_PANEL);
     text_mid(F(1, 13), x + SC(12), y, dh, C_DIM, p == PANE_SRC ? "FROM" : "TO", 0);
     int cx = x + SC(60), cw = w * 46 / 100;
-    snprintf(b, sizeof b, "%s  \xE2\x96\xBE", d ? d->label : (A.ndrives ? "Choose drive" : "No drive"));
+    snprintf(b, sizeof b, "%s  \xE2\x96\xBE", d ? d->label : (drives_ready() ? "Choose drive" : "No drive"));
     draw_rrect(S, cx, y + SC(8), cw, dh - SC(16), SC(8), d ? C_SEL : C_PANEL2);
     text_mid(F(1, 16), cx + SC(12), y + SC(8), dh - SC(16), d ? C_TEXT : C_DIM, b, cw - SC(20));
     hit(cx, y, cw, dh, A_CHIP, p, 0);
     if (d) {
         fmt_size(sz, sizeof sz, d->avail);
-        snprintf(b, sizeof b, "%s \xC2\xB7 %s free", storage_fs_name(d->fstype), sz);
+        if (d->nparts > 1 && d->partno)
+            snprintf(b, sizeof b, "Part %d \xC2\xB7 %s \xC2\xB7 %s free", d->partno, storage_fs_name(d->fstype), sz);
+        else
+            snprintf(b, sizeof b, "%s \xC2\xB7 %s free", storage_fs_name(d->fstype), sz);
         int iw = x + w - (cx + cw) - SC(20);
         int tw = text_w(F(0, 13), b);
         text_mid(F(0, 13), x + w - SC(12) - MIN(tw, iw), y, dh, C_DIM, b, iw);
@@ -259,13 +262,28 @@ static void pane_draw(int p, int x, int y, int w, int h)
     hit(x, y, w, h, A_NONE, p, 0); /* gaps in the list do nothing */
     font_t *fn = F(0, 16), *fs = F(0, 13);
     if (!d) {
-        const char *m1 = p == PANE_SRC ? "Plug in the drive to copy from" : "Plug in a second drive,";
-        char m2[128];
-        if (p == PANE_DST && A.ndrives > 0)
-            snprintf(m2, sizeof m2, "or tap the chip to copy within %s", A.drives[0].label);
-        else
-            snprintf(m2, sizeof m2, "%s", p == PANE_SRC ? "" : "then choose it with the chip above");
-        text_center(F(1, 16), x, y + h / 2 - SC(30), w, SC(30), C_DIM, m1);
+        char m1[128], m2[128];
+        const drive_t *wait = NULL, *ready = NULL;
+        for (int i = 0; i < A.ndrives; i++) {
+            if (!wait && A.drives[i].state == DS_WAIT)
+                wait = &A.drives[i];
+            if (!ready && A.drives[i].state == DS_READY)
+                ready = &A.drives[i];
+        }
+        if (wait) {
+            snprintf(m1, sizeof m1, "%s", wait->note);
+            if (wait->partno)
+                snprintf(m2, sizeof m2, "%s, partition %d (%s)", wait->model, wait->partno, wait->label);
+            else
+                snprintf(m2, sizeof m2, "%s (%s)", wait->model, wait->label);
+        } else {
+            snprintf(m1, sizeof m1, "%s", p == PANE_SRC ? "Plug in the drive to copy from" : "Plug in a second drive,");
+            if (p == PANE_DST && ready)
+                snprintf(m2, sizeof m2, "or tap the chip to copy within %s", ready->label);
+            else
+                snprintf(m2, sizeof m2, "%s", p == PANE_SRC ? "" : "then choose it with the chip above");
+        }
+        text_center(F(1, 16), x, y + h / 2 - SC(30), w, SC(30), wait ? C_ACCENT : C_DIM, m1);
         text_center(fs, x, y + h / 2, w, SC(24), C_FAINT, m2);
         return;
     }
@@ -361,9 +379,16 @@ static void bottom_bar(int y, int h)
     int bh = h - SC(16), by = y + SC(8);
     const char *copy = "Copy here  \xE2\x96\xB6";
     int cw = button_w(copy) + SC(16);
+    if (n && !dd) {
+        /* nothing to copy to yet: the button chooses the TO drive */
+        copy = "Choose TO drive  \xE2\x96\xB6";
+        cw = button_w(copy) + SC(16);
+    }
     int cx = S->w - SC(12) - cw;
-    int ok = n && dd && !same;
-    button(cx, by, cw, bh, copy, ok ? B_ACCENT : B_DISABLED, A_COPY, 0, 0);
+    if (n && !dd)
+        button(cx, by, cw, bh, copy, B_ACCENT, A_CHIP, PANE_DST, 0);
+    else
+        button(cx, by, cw, bh, copy, n && !same ? B_ACCENT : B_DISABLED, A_COPY, 0, 0);
     int x = cx - SC(10);
     if (n) {
         int w = button_w("Clear");
@@ -380,12 +405,31 @@ static void bottom_bar(int y, int h)
     text_mid(F(n ? 1 : 0, 16), SC(16), y, h, n ? C_TEXT : C_DIM, b, x - SC(24));
     if (same && n)
         text_mid(F(0, 12), SC(16), y + h / 2, h / 2, C_WARN, "Open a different folder on the right", x - SC(24));
+    else if (n && !dd)
+        text_mid(F(0, 12), SC(16), y + h / 2, h / 2, C_WARN, "Choose where to copy to", x - SC(24));
 }
 
 static void no_drives(int y)
 {
     int h = S->h - y, cy = y + h / 2 - SC(50);
     icon_usb(S->w / 2, cy - SC(20), SC(90));
+    const drive_t *d = NULL;
+    for (int i = 0; i < A.ndrives && !d; i++)
+        if (A.drives[i].state != DS_READY)
+            d = &A.drives[i];
+    if (d) {
+        char b[160];
+        text_center(F(1, 22), 0, cy + SC(40), S->w, SC(32), d->state == DS_WAIT ? C_ACCENT : C_DANGER, d->note);
+        if (d->partno)
+            snprintf(b, sizeof b, "%s, partition %d (%s)", d->model, d->partno, d->label);
+        else
+            snprintf(b, sizeof b, "%s (%s)", d->model, d->label);
+        text_center(F(0, 16), 0, cy + SC(74), S->w, SC(26), C_DIM, b);
+        text_center(F(0, 14), 0, cy + SC(118), S->w, SC(24), C_FAINT,
+                    d->state == DS_WAIT ? "A hard disk can take up to a minute to start."
+                                        : "Use a FAT32, exFAT, NTFS or ext4 drive. A bus-powered hard disk may need a powered hub.");
+        return;
+    }
     text_center(F(1, 22), 0, cy + SC(40), S->w, SC(32), C_TEXT, "Plug in the drive to copy FROM");
     text_center(F(0, 16), 0, cy + SC(74), S->w, SC(26), C_DIM,
                 "and the drive to copy TO (or one drive for both).");
@@ -401,14 +445,14 @@ static void view_home(void)
     draw_rrect(S, gx, SC(4), bh - SC(8), bh - SC(8), SC(8), C_PANEL2);
     text_center(F(0, 22), gx, SC(4), bh - SC(8), bh - SC(8), C_TEXT, "\xE2\x9A\x99"); /* gear */
     hit(gx - SC(4), 0, bh + SC(4), bh, A_SETTINGS, 0, 0);
-    if (A.ndrives) {
+    if (drives_ready()) {
         const char *sw = "\xE2\x87\x84  Swap";
         int w = button_w(sw);
         int x = gx - SC(10) - w;
         int can = pane_drive(PANE_SRC) || pane_drive(PANE_DST);
         button(x, SC(6), w, bh - SC(12), sw, can ? B_NORMAL : B_DISABLED, A_SWAP, 0, 0);
     }
-    if (!A.ndrives) {
+    if (!drives_ready()) {
         no_drives(y);
         return;
     }
@@ -439,40 +483,83 @@ static void dialog_box(int w, int h, int *x, int *y)
     hit(*x, *y, w, h, A_BLOCK, 0, 0);
 }
 
+/* a disk heading is shown above the first partition of each physical disk */
+static int pick_heading(int i)
+{
+    const drive_t *d = &A.drives[i];
+    return d->disk[0] && (i == 0 || strcmp(A.drives[i - 1].disk, d->disk));
+}
+
 static void dlg_pick(void)
 {
     shade();
-    int rh = SC(64), n = A.ndrives;
-    int w = SC(520), h = SC(60) + MAX(n, 1) * rh + SC(70);
+    int n = A.ndrives, nhead = 0;
+    for (int i = 0; i < n; i++)
+        nhead += pick_heading(i);
+    int hh = SC(30), rh = SC(64);
+    int fixed = SC(60) + SC(70);
+    int room = S->h - SC(16) - fixed - nhead * hh;
+    if (n && n * rh > room)
+        rh = MAX(SC(44), room / n);
+    int w = SC(560), h = fixed + MAX(n, 1) * rh + nhead * hh;
     int x, y;
     dialog_box(w, h, &x, &y);
     w = MIN(w, S->w - SC(16));
     text_mid(F(1, 18), x + SC(20), y + SC(8), SC(48), C_TEXT,
              A.pick_pane == PANE_SRC ? "Choose the drive to copy from" : "Choose the drive to copy to", w - SC(40));
     int ry = y + SC(60);
-    char b[96], u[32], t[32];
-    for (int i = 0; i < n; i++, ry += rh) {
+    char b[128], u[32], t[32];
+    gfx_clip(S, x, ry, w, y + h - SC(66) - ry);
+    for (int i = 0; i < n; i++) {
         const drive_t *d = &A.drives[i];
-        int cur = !strcmp(d->dir, A.pane[A.pick_pane].drive);
+        if (pick_heading(i)) {
+            fmt_size(t, sizeof t, d->disk_size);
+            if (d->nparts > 1)
+                snprintf(b, sizeof b, "%s  \xC2\xB7  %s  \xC2\xB7  %d partitions", d->model, t, d->nparts);
+            else
+                snprintf(b, sizeof b, "%s  \xC2\xB7  %s", d->model, t);
+            draw_rect(S, x + SC(16), ry + hh - 1, w - SC(32), 1, C_LINE);
+            text_mid(F(1, 13), x + SC(20), ry, hh, C_DIM, b, w - SC(40));
+            ry += hh;
+        }
+        int ready = d->state == DS_READY;
+        int cur = ready && !strcmp(d->dir, A.pane[A.pick_pane].drive);
+        int in = d->disk[0] && d->nparts > 1 ? SC(14) : 0; /* partitions indented under their disk */
         if (cur)
             draw_rect(S, x, ry, w, rh, C_SEL);
-        draw_circle(S, (float)(x + SC(30)), (float)(ry + rh / 2), (float)SC(8), cur ? C_ACCENT : C_FAINT);
+        float cxr = (float)(x + in + SC(30)), cyr = (float)(ry + rh / 2);
+        draw_circle(S, cxr, cyr, (float)SC(8), cur ? C_ACCENT : C_FAINT);
         if (!cur)
-            draw_circle(S, (float)(x + SC(30)), (float)(ry + rh / 2), (float)SC(6), C_PANEL);
-        text_mid(F(1, 17), x + SC(50), ry + SC(4), rh / 2, C_TEXT, d->label, w / 2 - SC(40));
-        fmt_size(u, sizeof u, d->total - d->avail);
-        fmt_size(t, sizeof t, d->total);
-        snprintf(b, sizeof b, "%s   %s used of %s%s", storage_fs_name(d->fstype), u, t,
-                 d->rw && !d->is_static ? "   (writable)" : "");
-        text_mid(F(0, 13), x + SC(50), ry + rh / 2 - SC(2), rh / 2, C_DIM, b, w - SC(140));
-        progress_bar(x + w / 2 + SC(10), ry + SC(16), w / 2 - SC(100), SC(8),
-                     d->total ? (double)(d->total - d->avail) / (double)d->total : 0, C_ACCENT);
-        hit(x, ry, w - SC(70), rh, A_PICK, A.pick_pane, i);
-        int ex = x + w - SC(58);
-        draw_rrect(S, ex, ry + SC(10), SC(44), rh - SC(20), SC(8), C_PANEL2);
-        icon_eject(ex + SC(12), ry + rh / 2 - SC(10), SC(20), C_TEXT);
-        hit(ex - SC(6), ry, SC(64), rh, A_EJECT, A.pick_pane, i);
+            draw_circle(S, cxr, cyr, (float)SC(6), C_PANEL);
+        int tx = x + in + SC(50);
+        if (d->partno && d->nparts > 1)
+            snprintf(b, sizeof b, "%s  \xC2\xB7  Partition %d", d->label, d->partno);
+        else
+            snprintf(b, sizeof b, "%s", d->label);
+        text_mid(F(1, 17), tx, ry + SC(4), rh / 2, ready ? C_TEXT : C_DIM, b, w / 2 - SC(40) - in);
+        if (ready) {
+            fmt_size(u, sizeof u, d->total - d->avail);
+            fmt_size(t, sizeof t, d->total);
+            snprintf(b, sizeof b, "%s   %s used of %s%s", storage_fs_name(d->fstype), u, t,
+                     d->rw && !d->is_static ? "   (writable)" : "");
+            text_mid(F(0, 13), tx, ry + rh / 2 - SC(2), rh / 2, C_DIM, b, w - SC(140) - in);
+            progress_bar(x + w / 2 + SC(10), ry + SC(16), w / 2 - SC(100), SC(8),
+                         d->total ? (double)(d->total - d->avail) / (double)d->total : 0, C_ACCENT);
+            hit(x, ry, w - SC(70), rh, A_PICK, A.pick_pane, i);
+            int ex = x + w - SC(58);
+            draw_rrect(S, ex, ry + SC(10), SC(44), rh - SC(20), SC(8), C_PANEL2);
+            icon_eject(ex + SC(12), ry + rh / 2 - SC(10), SC(20), C_TEXT);
+            hit(ex - SC(6), ry, SC(64), rh, A_EJECT, A.pick_pane, i);
+        } else {
+            fmt_size(t, sizeof t, d->total);
+            snprintf(b, sizeof b, "%s   %s", d->note, t);
+            text_mid(F(0, 13), tx, ry + rh / 2 - SC(2), rh / 2, d->state == DS_WAIT ? C_ACCENT : C_DANGER, b,
+                     w - SC(80) - in);
+            hit(x, ry, w, rh, A_BLOCK, A.pick_pane, i);
+        }
+        ry += rh;
     }
+    gfx_unclip(S);
     if (!n)
         text_mid(F(0, 15), x + SC(20), ry, rh, C_DIM, "No drive connected.", w);
     button(x + w - SC(20) - button_w("Close"), y + h - SC(60), button_w("Close"), SC(44), "Close", B_NORMAL,

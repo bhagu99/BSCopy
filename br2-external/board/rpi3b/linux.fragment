@@ -42,7 +42,9 @@ CONFIG_EFI_PARTITION=y
 CONFIG_SCSI=y
 CONFIG_BLK_DEV_SD=y
 CONFIG_USB_STORAGE=y
-CONFIG_USB_UAS=y
+# UAS off: on the Pi 3 (USB 2.0) it is no faster than plain usb-storage, and
+# several USB hard-disk bridges stall for minutes with it (Pi's dwc_otg)
+CONFIG_USB_UAS=n
 # USB card readers that need their own driver
 CONFIG_USB_STORAGE_REALTEK=y
 CONFIG_MISC_RTSX_USB=y

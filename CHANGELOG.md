@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- Hard disks with several partitions: every partition is mounted, side by
+  side and in the background. A disk that is still spinning up, or that
+  cannot be read for a moment after plugging in, is retried for up to
+  three minutes instead of being skipped.
+- The drive list groups partitions under their disk (model, size, number
+  of partitions) and shows partitions that are still opening or cannot be
+  used, with the reason. The drive bar shows the partition number.
+- With files ticked but no TO drive, the bottom bar offers **Choose TO
+  drive** instead of a greyed-out *Copy here*.
+- Ejecting one partition of a disk says when another partition of the same
+  disk is still open.
+- Opening a folder on a slow hard disk no longer stalls the screen while
+  the item counts of its subfolders are read.
+- USB Attached SCSI (UAS) is off: on the Pi 3 it is no faster, and several
+  USB hard-disk adapters stall with it.
 - `build.ps1`: build the image and run the app tests and the QEMU boot
   test on Windows, through WSL2.
 - Releases are published only after the app tests (Linux and Windows), the
